@@ -19,6 +19,11 @@ X clears only transient preview and listening evidence, not the committed key.
   Black-key gaps are inert. Repeated C serves as octave reference.
 - **Inline:** twelve chromatic pitch classes over two rows, repeated in
   upper/lower live/latch pairs; extra cells are inert.
+- In Piano or Inline, touch **K1** to add the selected track's recent melodic
+  inputs as editable pitch classes. The leftmost top Launchpad button and
+  **Add last phrase** in the browser studio perform the same action. Enter
+  Finder directly after playing, then use Back to return with the original
+  phrase still available for Capture. [Example and history semantics](open-xy-open-field-evaluation.md#try-the-change)
 - **K7 + pitch pad:** designate that pitch as the tonic for piano/inline.
   K8 turns the tonic directly. White indicates tonic, green indicates selected
   note evidence. The manual octave repeat does not infer the tonic.

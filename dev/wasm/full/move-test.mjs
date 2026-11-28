@@ -41,6 +41,25 @@ test('direct play-mode choices retain device Back history, playback and saved pe
   assert.equal((await service.save({})).payload.ui.move.context.performance,6,'Clips retains its performance owner');
   await choose(1);await cc(50);await midi([176,14,1]);await cc(3);await until(()=>frame.mode===2);
   assert.deepEqual(errors,[],'device and dropdown mode selection share one state');
+  // A follower phrase survives a Finder round trip and still commits via ordinary Capture.
+  await choose(1);await cc(42);await until(()=>frame.track===1);
+  for(const pad of [68,70,72]){
+   await midi([144,pad,100]);await midi([128,pad,0]);
+  }
+  const pitchClasses=Number(service.read('capture_pitch_classes_1'));
+  assert(pitchClasses>0 && (pitchClasses & (pitchClasses-1))!==0,'multiple pitch classes buffered');
+  const beforeFinder=service.read('persistent_state');
+  await choose(8);
+  await send({type:'move_scale_mic',action:'layout',value:'piano'});
+  await send({type:'move_scale_mic',action:'recentPhrase'});
+  await until(()=>frame.scaleFinding.latchedNotes===pitchClasses);
+  assert.equal(service.read('persistent_state'),beforeFinder);
+  await cc(51);await until(()=>frame.mode===1);
+  assert.equal(Number(service.read('capture_pitch_classes_1')),pitchClasses);
+  await cc(52);
+  assert.equal(Number(service.read('motif_clip_info_1').split(',')[4]),3);
+  assert.equal(service.read('capture_pitch_classes_1'),'0');
+  assert.deepEqual(errors,[]);
  }finally{service.socket.close();}
 });
 

@@ -14,13 +14,37 @@ def patch_scale_finding(root: Path) -> None:
         (assets / 'hb-scale-finding.mjs').read_text()
     )
 
-    path: Path = root / 'src/seq/router-buttons.ts'
-    source: str = path.read_text()
+    path: Path = root / 'engine/crates/seq-core/src/engine.rs'
+    source: str = replace_once(path.read_text(), '    pub fn capture_pending(', '''    /// Pitch classes of the onsets an ordinary Capture would use on this track.
+    /// Only scanned on request. Drum pad addresses have no pitch-class meaning.
+    pub fn capture_pitch_classes(&self, track: usize) -> Option<u16> {
+        if track >= NUM_TRACKS { return None; }
+        if self.track_is_drum(track) { return Some(0); }
+        Some(self.capture.iter()
+            .filter(|event| event.on && event.track as usize == track)
+            .fold(0, |mask, event| mask | (1u16 << (event.pitch % 12))))
+    }
+
+    pub fn capture_pending(''')
+    path.write_text(source)
+    path = root / 'engine/crates/movy-dsp/src/lib.rs'
+    capture_info: str = '            "capinfo" => Some(self.engine.capture_info()),'
+    source = replace_once(path.read_text(), capture_info, capture_info + '''
+            key if key.starts_with("capture_pitch_classes_") => key
+                .strip_prefix("capture_pitch_classes_")?.parse::<usize>().ok()
+                .and_then(|track| self.engine.capture_pitch_classes(track))
+                .map(|mask| mask.to_string()),''')
+    path.write_text(source)
+
+    path = root / 'src/seq/router-buttons.ts'
+    source = path.read_text()
+    source = replace_once(source, 'if(next!==7){\n        releaseAllLive();captureClear();',
+                          'if(next!==7){\n        releaseAllLive();\n        if(next!==8&&!returningFromFinder)captureClear();')
     source = "import { scaleFindingEnabled, setScaleFindingEnabled } from './scale-finding.js';\n" + source
     source = replace_once(source, 'return seqState.sessionMode ? 0 : settingsOpen() ? 7 :',
                           'return seqState.sessionMode ? 0 : scaleFindingEnabled() ? 8 : settingsOpen() ? 7 :')
     source = replace_once(source, '    if(remember)rememberInputView();',
-                          '    if(remember)rememberInputView();\n    setScaleFindingEnabled(false);')
+                          '    const returningFromFinder=!remember&&scaleFindingEnabled();\n    if(remember)rememberInputView();\n    setScaleFindingEnabled(false);')
     source = replace_once(source, '    if(next===7){seqState.sessionMode=false;setSettingsOpen(true,false);',
                           """    if(next===8){
         setSettingsOpen(false);setChordEnabled(false);
