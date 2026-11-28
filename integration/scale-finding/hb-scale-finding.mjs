@@ -222,6 +222,35 @@ assert.equal(scale.scaleFindingSnapshot().overridePanel,false);
 assert(scale.resetScaleNoteOverrides());
 assert.deepEqual(scale.scaleFindingSnapshot().noteOverrides,Array(12).fill(0));
 assert(!scale.scaleFindingCanApply(),'resetting all overrides restores empty-evidence safeguards');
+const getParam=globalThis.host_module_get_param;
+const phraseKey='capture_pitch_classes_3', historyReads=[];
+let history=String((1<<0)|(1<<4)|(1<<7));
+globalThis.host_module_get_param=key=>{
+    if(key!==phraseKey)return getParam(key);
+    historyReads.push(key);
+    return history;
+};
+const keyWritesBefore=writes.length;
+scale.setFinderLayout('inline');
+scale.selectScaleFindingPad(18); // Manually latch D before importing the phrase.
+seqHandleMidi([144,0,127],false);
+seqHandleMidi([128,0,0],false);
+assert.deepEqual(historyReads,[phraseKey],'only the K1 touch requests the watched track');
+assert.equal(scale.scaleFindingSnapshot().latchedNotes,Number(history)|(1<<2));
+assert(writes.length===keyWritesBefore,'import cannot apply a key');
+const imported=scale.scaleFindingSnapshot().latchedNotes;
+assert(scale.addRecentPhraseNotes());
+assert.equal(scale.scaleFindingSnapshot().latchedNotes,imported,'repeated import is idempotent');
+for(history of [null,'','0','4096','-1','17x']) {
+    assert(!scale.addRecentPhraseNotes());
+    assert.equal(scale.scaleFindingSnapshot().latchedNotes,imported,'failed read preserves existing selections');
+}
+scale.setScaleOverridePanel(true);
+const readsBeforePanel=historyReads.length;
+seqHandleMidi([144,0,127],false);
+assert.equal(historyReads.length,readsBeforePanel);
+scale.setScaleOverridePanel(false);
+globalThis.host_module_get_param=getParam;
 scale.setScaleFindingEnabled(false);
 assert(!scale.scaleFindingActive());
 assert(padsPlayNotes(),'normal note ownership resumes after leaving');

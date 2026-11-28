@@ -23,7 +23,7 @@ import {modeActionDescriptors} from 'movy/seq/mode-buttons.ts';
 import {scaleFindingActive,scaleFindingSnapshot,finderPadPitch,setScaleMicrophoneAvailable,
     scaleMicrophoneAvailable,scaleMicrophoneIntent,setScaleMicrophoneListening,
     ingestScaleChroma,setScaleEvidenceWindowMs,setFinderLayout,setFinderTonic,
-    selectScaleCandidate,commitScaleFindingPreview,clearScaleFindingPreview,
+    selectScaleCandidate,commitScaleFindingPreview,clearScaleFindingPreview,addRecentPhraseNotes,
     setScaleNoteOverride,resetScaleNoteOverrides} from 'movy/seq/scale-finding.ts';
 import {decodeBulk,encodeBulk} from 'movy/track/bulk.ts';
 import {resetBrowserUserParts} from 'movy/seq/part-storage.ts';
@@ -202,6 +202,8 @@ export function createMoveRuntime({request:engineRequest,metadata}){
     result=setScaleNoteOverride(value.note,value.mode);
    }else if(action==='resetOverrides'){
     result=resetScaleNoteOverrides();
+   }else if(action==='recentPhrase'){
+    result=addRecentPhraseNotes();
    }else if(action==='apply'){
     result=commitScaleFindingPreview();
    }else if(action==='clear'){

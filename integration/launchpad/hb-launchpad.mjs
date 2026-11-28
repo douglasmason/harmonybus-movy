@@ -107,6 +107,27 @@ const {cycleHbStepMode: copyTap}=await import('../dist/esm/renderer/schwung-page
 copyTap();page = schwungPageFor(0, 'midi_fx1');assert.equal(page.keyAt(0), 'motion_control_1');
 setFlag('hblaunchpad', 1);tickLaunchpad(200);tickLaunchpad(210);tickLaunchpad(220);
 const controlStart = writes.length;
+{
+    const finder = await import('../dist/esm/seq/scale-finding.js');
+    const getParam = globalThis.host_module_get_param;
+    let reads = 0;
+    globalThis.host_module_get_param = key => {
+        if (key !== 'capture_pitch_classes_0') return getParam(key);
+        reads++;
+        return '145'; // C E G
+    };
+    finder.setScaleFindingEnabled(true);
+    finder.setFinderLayout('piano');
+    onMidiMessageExternal([176,104,127]);
+    onMidiMessageExternal([176,104,127]);
+    assert.equal(finder.scaleFindingSnapshot().latchedNotes,145);
+    finder.clearScaleEvidence();
+    finder.setScaleFindingEnabled(false);
+    onMidiMessageExternal([176,104,0]);
+    assert.equal(reads,1);
+    assert.equal(writes.length,controlStart,'Finder gesture owns its release after leaving');
+    globalThis.host_module_get_param = getParam;
+}
 onMidiMessageExternal([176,104,127]);
 copyTap();page = schwungPageFor(0, 'midi_fx1');assert.equal(page.keyAt(0), 'approach_bank_1');
 onMidiMessageExternal([176,104,0]);

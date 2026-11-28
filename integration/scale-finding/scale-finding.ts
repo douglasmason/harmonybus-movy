@@ -5,6 +5,7 @@
  */
 import { appState } from '../app/state.js';
 import { seqState } from './state.js';
+import { watchedTrack } from './watch.js';
 import { keyboardState } from '../keyboard/state.js';
 import { SCALES, FOLLOWER_SCALE_NAMES } from '../scale-catalog.js';
 import { portFor } from '../track/registry.js';
@@ -130,6 +131,28 @@ export function finderPadPitch(pad:number,layout:FinderLayout=finderLayout):numb
     return base<0?null:clampMod(base,12);
 }
 export function finderLayoutName():FinderLayout{return finderLayout;}
+export function recentPhraseControlActive():boolean {
+    return scaleFindingActive() && finderLayout!=='family' && !overridePanel && !nativeMicDiagnosticsOpen;
+}
+
+/** Add the selected track's buffered notes to the same editable piano keys as a pad tap. */
+export function addRecentPhraseNotes():boolean {
+    if (!recentPhraseControlActive()) return false;
+    const track=watchedTrack();
+    const response=typeof host_module_get_param==='function'
+        ? host_module_get_param('capture_pitch_classes_'+track) : null;
+    const mask=typeof response==='string' && /^\d{1,4}$/.test(response) ? Number(response) : -1;
+    if (mask<=0 || mask>0xfff) {
+        seqToast(mask===0 ? 'No melodic input on T'+(track+1) : 'Phrase history unavailable');
+        return false;
+    }
+    if ((latchedNotes | mask)!==latchedNotes) selectedCandidate=0;
+    latchedNotes |= mask;
+    lastError='';
+    seqToast('Added phrase from T'+(track+1));
+    appState.dirty=true;
+    return true;
+}
 export function setFinderLayout(layout:FinderLayout):boolean{
     if(!FINDER_LAYOUTS.includes(layout)||!scaleFindingActive())return false;
     if(finderLayout===layout)return true;
@@ -416,7 +439,7 @@ export function paintScaleFindingSteps():boolean{
     // K5 touch opens overrides; K6 touch opens diagnostics / turns window.
     for(let knob=0;knob<8;knob++){
         const color=finderLayout!=='family'?
-            (knob===4?SCALE_FINDING_GREEN:knob===5?(nativeMicDiagnosticsOpen?SCALE_FINDING_WHITE:123):knob===6?(armed?SCALE_FINDING_GREEN:123):knob===7?SCALE_FINDING_WHITE:0):
+            (knob===0&&recentPhraseControlActive()?123:knob===4?SCALE_FINDING_GREEN:knob===5?(nativeMicDiagnosticsOpen?SCALE_FINDING_WHITE:123):knob===6?(armed?SCALE_FINDING_GREEN:123):knob===7?SCALE_FINDING_WHITE:0):
             knob<4?ROW_COLORS[knob]:knob===4?SCALE_FINDING_GREEN:knob===5?(nativeMicDiagnosticsOpen?SCALE_FINDING_WHITE:123):
             knob===6?(armed?SCALE_FINDING_GREEN:123):knob===7?SCALE_FINDING_WHITE:0;
         cachedSetAnimLED(knob,color,color,0);
@@ -482,7 +505,7 @@ export function renderScaleFinding():void{
                     option.name+(option.compatible?'':' !')),1);
         }
         fontPrint(2,55,shorten(lastError||(armed?'K7: choose tonic':
-            'K6: '+(evidenceWindowMs/1000).toFixed(1)+'s K7: select')),1);
+            'K1 phrase K6 '+(evidenceWindowMs/1000).toFixed(1)+'s K7 sel')),1);
         return;
     }
     for(let index=0;index<4;index++){
@@ -514,6 +537,7 @@ export function scaleFindingMidi(data:number[]):boolean{
             overridePanel=false;armed=false;appState.dirty=true;return true;
         }
         if(overridePanel||nativeMicDiagnosticsOpen)return true;
+        if(type===144&&value>0&&key===0&&recentPhraseControlActive())addRecentPhraseNotes();
         if(type===144&&value>0&&key===6){armed=!armed;lastError='';appState.dirty=true;}
         return true;
     }

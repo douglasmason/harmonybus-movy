@@ -17,6 +17,8 @@ import { flagValue } from '../seq/flags.js';
 import { seqCmd, seqCmdFlush, engineReady } from '../seq/engine.js';
 import { currentSetUuid, sessionReady } from '../seq/set-session.js';
 import { seqState } from '../seq/state.js';
+import { addRecentPhraseNotes, recentPhraseControlActive } from '../seq/scale-finding.js';
+import { seqToast } from '../seq/render.js';
 import { buildSurfaceCells, launchpadIndex, launchpadNote, legacyColor, previewPayload, sysexPackets, surfaceFirstRow, LAUNCHPAD_PROFILES } from './protocol.js';
 import type { LaunchpadModel, SurfaceCell } from './protocol.js';
 
@@ -279,7 +281,7 @@ export function tickLaunchpad(now = Date.now()): void {
     const desired = withSteadyHarmonyLights(() => withHarmonyPadFrame(colors));
     for (let slot = 0; slot < 8; slot++) {
         const light = controlLights[slot] ?? { base: 0, color: 0, animation: 0 };
-        const color = light.animation ? light.color : light.base;
+        const color = slot === 0 && recentPhraseControlActive() ? 123 : light.animation ? light.color : light.base;
         desired.push(model === 1 ? legacyColor(color, false, false, false, false) : color);
     }
     desired.push(modifier ? (model === 1 ? 63 : 120) : (model === 1 ? 12 : 0));
@@ -315,9 +317,15 @@ export function onMidiMessageExternal(data: number[]): void {
     const isModifier = note === profile.modifier && (model === 1 ? type === 144 || type === 128 : type === 176);
     if (isModifier) { modifier = type !== 128 && value > 0; return; }
     if (top >= 0 && top < 8) {
-        flushLaunchpadInput();
+        const ready = flushLaunchpadInput();
         if (!value) { controls.get(top)?.(); controls.delete(top); sampledAt = -Infinity; return; }
         if (controls.has(top) || !sessionReady() || !engineReady() || globalThis.overtakeParked === true) return;
+        if (top === 0 && !modifier && recentPhraseControlActive()) {
+            controls.set(top, null);
+            if (ready) addRecentPhraseNotes();
+            else seqToast('Input busy, tap again');
+            return;
+        }
         const page = schwungPageFor(appState.activeTrack.index, 'midi_fx1');
         if (!page.ready || page.moduleId !== 'harmonybus') return;
         if (modifier) { toggleSurfaceLatch(page, top); controls.set(top, null); }
