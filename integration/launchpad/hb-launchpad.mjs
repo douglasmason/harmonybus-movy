@@ -108,6 +108,27 @@ copyTap();page = schwungPageFor(0, 'midi_fx1');assert.equal(page.keyAt(0), 'moti
 setFlag('hblaunchpad', 1);tickLaunchpad(200);tickLaunchpad(210);tickLaunchpad(220);
 const controlStart = writes.length;
 {
+    const originalPage = page.ctl.pageIndex ?? page.ctl.pages.indexOf(page.ctl.page);
+    const motif = await import('../dist/esm/renderer/hb-motif.js');
+    const getter = globalThis.host_module_get_param;
+    values.set('motif_lane','1');values.set('motif_recent_format','mr1');
+    values.set('motif_row',[-1,...Array(40).fill(0)].join(','));
+    motif.motifAction(page,'motif_edit');page.reload(true);
+    const toolsPage=page.ctl.pages.findIndex(candidate=>candidate.keys?.includes('motif_recent'));
+    assert(toolsPage>=0);page.goToPage(toolsPage);assert.equal(page.keyAt(6),'motif_recent');
+    let reads=0;
+    globalThis.host_module_get_param=key=>{
+        if(key!=='capture_motif_0')return getter(key);
+        reads++;return 'error:No recent phrase';
+    };
+    onMidiMessageExternal([176,110,127]);onMidiMessageExternal([176,110,127]);
+    motif.motifAction(page,'motif_close');page.reload(true);
+    page.goToPage(originalPage);onMidiMessageExternal([176,110,0]);
+    assert.equal(reads,1,'a Tools press reads once and owns its release after leaving');
+    globalThis.host_module_get_param=getter;
+}
+const afterMotifControls=writes.length;
+{
     const finder = await import('../dist/esm/seq/scale-finding.js');
     const getParam = globalThis.host_module_get_param;
     let reads = 0;
@@ -125,7 +146,7 @@ const controlStart = writes.length;
     finder.setScaleFindingEnabled(false);
     onMidiMessageExternal([176,104,0]);
     assert.equal(reads,1);
-    assert.equal(writes.length,controlStart,'Finder gesture owns its release after leaving');
+    assert.equal(writes.length,afterMotifControls,'Finder gesture owns its release after leaving');
     globalThis.host_module_get_param = getParam;
 }
 onMidiMessageExternal([176,104,127]);

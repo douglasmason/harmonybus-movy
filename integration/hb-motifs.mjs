@@ -22,6 +22,32 @@ const originalLength=seqState.lenSteps;
 assert(!motifs.motifStep([0x90,16,100],port));
 assert(motifs.motifAction(port,'motif_edit'));assert(!recorder.stepRecActive(),'Opening editor does not start recording');
 assert(motifs.motifEditorFor(appState.activeTrack.index));
+const originalGet=port.performanceGet,originalSet=port.performanceSet,originalRead=globalThis.host_module_get_param;
+const phrase='mr1|0063c643f50|006|00c4360!';
+let snapshot=phrase;
+globalThis.host_module_get_param=key=>key==='capture_motif_'+port.performanceTrack?snapshot:originalRead(key);
+port.performanceGet=key=>key==='motif_recent_format'?'mr1':originalGet(key);
+port.performanceSet=(key,value)=>{
+    originalSet(key,value);
+    if(key==='motif_recent_draft'){assert.equal(value,phrase);row[0]=1;}
+};
+assert(motifs.motifAction(port,'motif_recent'));
+assert(recorder.stepRecActive());
+const imports=()=>writes.filter(([key])=>key==='motif_recent_draft').length;
+assert.equal(imports(),1);
+motifs.motifAction(port,'motif_recent');assert.equal(imports(),1);
+motifs.motifFinish(true);assert.equal(row[0],-1);
+for(snapshot of ['error:No recent phrase','mr1|0063c64',null]){
+    motifs.motifAction(port,'motif_recent');assert(!recorder.stepRecActive());
+}
+assert.equal(imports(),1);
+snapshot=phrase;motifs.motifAction(port,'motif_recent');
+const priorTrack=appState.activeTrack.index;
+appState.activeTrack.index=(priorTrack+1)%4;motifs.paintMotif(port);
+assert.equal(row[0],-1);assert.equal(writes.filter(([key])=>key==='motif_cancel').length,2);
+appState.activeTrack.index=priorTrack;
+port.performanceGet=originalGet;port.performanceSet=originalSet;globalThis.host_module_get_param=originalRead;
+motifs.motifAction(port,'motif_edit');
 assert(motifs.motifRecordButton(true));assert(motifs.motifRecordButton(false));assert(recorder.stepRecActive());
 recorder.stepRecPad(80,60,100);recorder.stepRecPad(81,64,100);recorder.stepRecPadRelease(80);recorder.stepRecPadRelease(81);
 recorder.stepRecArrow(1);assert.deepEqual(writes.at(-1),['motif_arrow','1']);

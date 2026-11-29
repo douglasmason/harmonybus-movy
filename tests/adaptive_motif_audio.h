@@ -1,4 +1,30 @@
 /* Stored selector -> sequencer -> chain -> native resolver -> sounding PCM. */
+static void test_recent_phrase_to_motif(void){
+    set("cmd","stop");set("cmd","non 3 60 100");set("cmd","non 3 63 80");
+    render(8);set("cmd","nof 3 60");set("cmd","nof 3 63");
+    render(8);set("cmd","non 3 67 96");render(12);set("cmd","nof 3 67");
+    char phrase[2048],readback[2048],choice[32],event_key[96];
+    assert(api->get_param(instance,"capture_motif_3",phrase,sizeof(phrase))>0);
+    assert(strstr(phrase,"3c643f50")&&strstr(phrase,"4360!"));
+    set("ch3:midi_fx1:motion_operation_1","Play Motif");
+    set("ch3:midi_fx1:motif_edit","Open");
+    set("ch3:midi_fx1:motif_recent_draft",phrase);
+    assert(api->get_param(instance,"ch3:midi_fx1:motif_row",readback,sizeof(readback))>0);
+    int slot=-1;assert(sscanf(readback,"%d,",&slot)==1&&slot>=0);
+    set("ch3:midi_fx1:motif_cancel","Cancel");
+    set("ch3:midi_fx1:motif_recent_draft",phrase);set("ch3:midi_fx1:motif_record","Done");
+    snprintf(choice,sizeof(choice),"User %d",slot+1);
+    set("ch3:midi_fx1:motif_load_choice",choice);
+    set("ch3:midi_fx1:motif_load_target","69");set("ch3:midi_fx1:motif_load_prepare","Preview");
+    assert(api->get_param(instance,"ch3:midi_fx1:motif_load_header",readback,sizeof(readback))>0);
+    unsigned serial;int duration,groups;
+    assert(sscanf(readback,"ml1,%u,%d,%d",&serial,&duration,&groups)==3&&groups==3);
+    snprintf(event_key,sizeof(event_key),"ch3:midi_fx1:motif_load_event_%u_0",serial);
+    assert(api->get_param(instance,event_key,readback,sizeof(readback))>0&&strstr(readback,",62.100,65.80:"));
+    snprintf(event_key,sizeof(event_key),"ch3:midi_fx1:motif_load_event_%u_2",serial);
+    assert(api->get_param(instance,event_key,readback,sizeof(readback))>0&&strstr(readback,",69.96:"));
+    assert(api->get_param(instance,"capture_motif_3",readback,sizeof(readback))>0&&!strcmp(phrase,readback));
+}
 static void test_adaptive_motif(void){
     set("state","movy1\nbpm 12000\nlink 0\ntk 3 0 0\ncl 3 0 16 0 \n");
     set("ch3:mix","1,0,0,0,0");set("ch3:midi_fx1:role","Conductor");
@@ -25,4 +51,6 @@ static void test_adaptive_motif(void){
         assert(energy>0&&rendered_mask==expected&&sent_on==1&&sent_off==1);assert(render(8)==0);
     }
     puts("adaptive motif clip: import, Set restore, changed harmony, exact PCM pitches and balanced releases pass");
+    test_recent_phrase_to_motif();
+    puts("Retrospective motif: live phrase, cancel, save, transposed chord and retained Capture pass");
 }

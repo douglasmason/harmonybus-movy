@@ -30,6 +30,10 @@ def patch_scale_finding(root: Path) -> None:
     path = root / 'engine/crates/movy-dsp/src/lib.rs'
     capture_info: str = '            "capinfo" => Some(self.engine.capture_info()),'
     source = replace_once(path.read_text(), capture_info, capture_info + '''
+            key if key.starts_with("capture_motif_") => {
+                let track = key.strip_prefix("capture_motif_")?.parse::<usize>().ok()?;
+                Some(self.engine.capture_motif(track).unwrap_or_else(|reason| format!("error:{reason}")))
+            },
             key if key.starts_with("capture_pitch_classes_") => key
                 .strip_prefix("capture_pitch_classes_")?.parse::<usize>().ok()
                 .and_then(|track| self.engine.capture_pitch_classes(track))
@@ -39,12 +43,12 @@ def patch_scale_finding(root: Path) -> None:
     path = root / 'src/seq/router-buttons.ts'
     source = path.read_text()
     source = replace_once(source, 'if(next!==7){\n        releaseAllLive();captureClear();',
-                          'if(next!==7){\n        releaseAllLive();\n        if(next!==8&&!returningFromFinder)captureClear();')
+                          'if(next!==7){\n        releaseAllLive();\n        if(next!==8&&next!==2&&!returningFromFinder&&!returningFromMotif)captureClear();')
     source = "import { scaleFindingEnabled, setScaleFindingEnabled } from './scale-finding.js';\n" + source
     source = replace_once(source, 'return seqState.sessionMode ? 0 : settingsOpen() ? 7 :',
                           'return seqState.sessionMode ? 0 : scaleFindingEnabled() ? 8 : settingsOpen() ? 7 :')
     source = replace_once(source, '    if(remember)rememberInputView();',
-                          '    const returningFromFinder=!remember&&scaleFindingEnabled();\n    if(remember)rememberInputView();\n    setScaleFindingEnabled(false);')
+                          '    const returningFromMotif=!remember&&sessionPlayMode()===2;\n    const returningFromFinder=!remember&&scaleFindingEnabled();\n    if(remember)rememberInputView();\n    setScaleFindingEnabled(false);')
     source = replace_once(source, '    if(next===7){seqState.sessionMode=false;setSettingsOpen(true,false);',
                           """    if(next===8){
         setSettingsOpen(false);setChordEnabled(false);

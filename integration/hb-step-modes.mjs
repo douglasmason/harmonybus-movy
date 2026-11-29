@@ -410,6 +410,18 @@ if(module.capabilities.chain_params.some(parameter=>parameter.key==='motif_opera
     editorPage.knobTouch(editSlot,true);editorPage.knobTouch(editSlot,false);
     const operationPage=editorPage.ctl.pages.findIndex(candidate=>candidate.keys?.includes('motif_operation'));assert(operationPage>=0);
     editorPage.goToPage(operationPage);
+    assert.equal(editorPage.keyAt(6),'motif_recent','Last phrase occupies the spare seventh knob on Motif Tools');
+    const nativeGet=globalThis.host_module_get_param;
+    let phraseReads=0;
+    port.setParam('midi_fx1:motif_recent_format','mr1');
+    port.setParam('midi_fx1:motif_row',[-1,...Array(40).fill(0)].join(','));
+    globalThis.host_module_get_param=key=>{
+        if(key!=='capture_motif_0')return nativeGet(key);
+        phraseReads++;return 'error:No recent phrase';
+    };
+    editorPage.knobTouch(6,true);editorPage.knobTouch(6,false);
+    assert.equal(phraseReads,1,'the shared Move/browser control reads the phrase once');
+    globalThis.host_module_get_param=nativeGet;
     const operationSlot=editorPage.ctl.page.keys.indexOf('motif_operation');
     const choices=editorPage.ctl.metaAt(operationSlot).options;
     const native=module.capabilities.chain_params.find(parameter=>parameter.key==='motif_operation').options;
