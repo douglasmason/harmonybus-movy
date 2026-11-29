@@ -21,7 +21,7 @@ export function hbPanelVisible(condition: any): boolean {
 export function hbStepHierarchy(hierarchy: any, mode: number): any {
     const levels = hierarchy.levels;
     const motifTools = levels?.motif_tools;
-    if (motifTools && !motifTools.knobs.includes('motif_recent')) {
+    if (Array.isArray(motifTools?.knobs) && !motifTools.knobs.includes('motif_recent')) {
         motifTools.knobs.push('motif_recent');
         (motifTools.params ??= []).push({key:'motif_recent',name:'Last phrase',type:'enum',
             options:['Off','Last phrase'],options_as_string:true,writeOnly:true});
