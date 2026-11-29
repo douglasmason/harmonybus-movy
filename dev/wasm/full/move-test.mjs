@@ -56,6 +56,12 @@ test('direct play-mode choices retain device Back history, playback and saved pe
   assert.equal(service.read('persistent_state'),beforeFinder);
   await cc(51);await until(()=>frame.mode===1);
   assert.equal(Number(service.read('capture_pitch_classes_1')),pitchClasses);
+  const motifSource=service.read('capture_motif_1');
+  assert.match(motifSource,/^mr1\|[0-9a-f|]+!$/);
+  await choose(2);
+  assert.equal(service.read('capture_motif_1'),motifSource,'entering Motif Play keeps the original ordered phrase');
+  await cc(51);await until(()=>frame.mode===1);
+  assert.equal(service.read('capture_motif_1'),motifSource,'Back keeps the ordinary Capture source');
   await cc(52);
   assert.equal(Number(service.read('motif_clip_info_1').split(',')[4]),3);
   assert.equal(service.read('capture_pitch_classes_1'),'0');

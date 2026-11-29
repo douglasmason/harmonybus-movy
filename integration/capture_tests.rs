@@ -28,6 +28,50 @@ mod hb_capture_tests {
     }
 
     #[test]
+    fn recent_motif_preserves_attack_groups_rests_and_release_without_consuming() {
+        for running in [false, true] {
+            let mut engine = Engine::new(48000, 12000);
+            engine.link_enabled = false;
+            if running { engine.play(); }
+            let mut output = Vec::new();
+            engine.live_note_on(0, 60, 100);
+            engine.live_rendered_note_on(0, 63, 80);
+            engine.live_note_on(1, 56, 70);
+            assert_eq!(engine.capture_motif(0), Err("Release notes first"));
+            engine.advance_block(6000, &mut output);
+            engine.live_note_off(0, 60);
+            engine.live_note_off(0, 63);
+            engine.advance_block(6000, &mut output);
+            engine.live_note_on(0, 67, 96);
+            engine.advance_block(12000, &mut output);
+            engine.live_note_off(0, 67);
+            assert_eq!(engine.capture_motif(0).unwrap(), "mr1|0063c643f50|006|00c4360!");
+            assert_eq!(engine.capture_pending(0), 3);
+            assert_eq!(engine.capture_motif(2), Err("No recent phrase"));
+            engine.set_track_drum(1, true);
+            assert_eq!(engine.capture_motif(1), Err("Choose a melodic track"));
+            assert!(engine.capture_commit(0));
+        }
+    }
+
+    #[test]
+    fn recent_motif_refuses_unrepresentable_chords_and_step_counts() {
+        let mut engine = Engine::new(48000, 12000);
+        for pitch in 60..69 { engine.live_note_on(0, pitch, 90); }
+        assert_eq!(engine.capture_motif(0), Err("8 voices per step"));
+        engine.capture_clear();
+        let mut output = Vec::new();
+        for _ in 0..17 {
+            engine.live_note_on(0, 60, 90);
+            engine.advance_block(1000, &mut output);
+            engine.live_note_off(0, 60);
+            engine.advance_block(1000, &mut output);
+        }
+        assert_eq!(engine.capture_motif(0), Err("32 motif step limit"));
+        assert_eq!(engine.capture_pending(0), 17);
+    }
+
+    #[test]
     fn scale_finder_observes_the_same_track_phrase_without_consuming_it() {
         for running in [false, true] {
             let mut engine = Engine::new(44100, 12000);

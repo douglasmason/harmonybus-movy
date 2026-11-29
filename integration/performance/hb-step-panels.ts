@@ -20,6 +20,12 @@ export function hbPanelVisible(condition: any): boolean {
 
 export function hbStepHierarchy(hierarchy: any, mode: number): any {
     const levels = hierarchy.levels;
+    const motifTools = levels?.motif_tools;
+    if (Array.isArray(motifTools?.knobs) && !motifTools.knobs.includes('motif_recent')) {
+        motifTools.knobs.push('motif_recent');
+        (motifTools.params ??= []).push({key:'motif_recent',name:'Last phrase',type:'enum',
+            options:['Off','Last phrase'],options_as_string:true,writeOnly:true});
+    }
     if (levels?.root) {
         // Inline metadata uses the shared native/remote/standalone controller.
         // The HB manifest is close to the host's 64 KiB limit.
