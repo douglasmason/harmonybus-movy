@@ -39,7 +39,7 @@ impl Engine {
                 write!(&mut text,"{{\"track\":{},\"slot\":{},\"active\":{},\"phase_ticks\":{},\"selection_phase_ticks\":{},\"length_ticks\":{}}}",reference.track,reference.slot,active,phase,selected,clip.length_ticks()).unwrap();
             } else {text.push_str("null");}
         }
-        write!(&mut text,"],\"rhythm_pitch\":{},\"rhythm_amount\":{},\"generator_owned\":{},\"generator_rhythm\":{},\"head_spray\":{},\"head_seed\":{},\"head_mode\":{},\"head_first_offset\":{},\"head_second_offset\":{},\"head_capture\":{},\"head_events\":{},\"head_drivers\":[{},{}],\"head_positions\":[{},{}],\"notes\":[",route.rhythm_pitch.map_or(-1,i32::from),route.rhythm_amount,self.generator_owns(actor),self.generator_rhythm_following(actor),route.head_spray,route.head_seed,route.head_mode,route.head_first_offset,route.head_second_offset,route.head_capture,
+        write!(&mut text,"],\"rhythm_pitch\":{},\"rhythm_amount\":{},\"generator_owned\":{},\"generator_rhythm\":{},\"duck_depth\":{},\"duck_release\":{},\"head_spray\":{},\"head_seed\":{},\"head_mode\":{},\"head_first_offset\":{},\"head_second_offset\":{},\"head_capture\":{},\"head_events\":{},\"head_drivers\":[{},{}],\"head_positions\":[{},{}],\"notes\":[",route.rhythm_pitch.map_or(-1,i32::from),route.rhythm_amount,self.generator_owns(actor),self.generator_rhythm_following(actor),route.duck_depth,route.duck_release,route.head_spray,route.head_seed,route.head_mode,route.head_first_offset,route.head_second_offset,route.head_capture,
             track.playing().map_or(0,|clip|clip.shared_events.iter().filter(|event|event.kind==3).count()),
             route.head_first_driver,route.head_second_driver,
             self.source_position_inputs.position(actor,route.head_first_driver).map_or(-1,i32::from),
@@ -75,9 +75,14 @@ impl Engine {
                     write!(&mut text,"{{\"track\":{},\"slot\":{},\"active\":{},\"phase_ticks\":{},\"length_ticks\":{},\"speed_num\":{},\"speed_den\":{}}}",reference.track,reference.slot,active,track.pos_tick.saturating_sub(clip.loop_start_ticks()),clip.length_ticks(),clip.scale_num,clip.scale_den).unwrap();
                 } else {text.push_str("null");}
             }
-            write!(&mut text,"],\"rhythm_pitch\":{},\"rhythm_amount\":{},\"generator_owned\":{},\"generator_rhythm\":{},\"head_spray\":{},\"head_seed\":{},\"head_mode\":{},\"head_first_offset\":{},\"head_second_offset\":{},\"head_drivers\":[{},{}]}}",route.rhythm_pitch.map_or(-1,i32::from),route.rhythm_amount,self.generator_owns(actor),self.generator_rhythm_following(actor),route.head_spray,route.head_seed,route.head_mode,route.head_first_offset,route.head_second_offset,route.head_first_driver,route.head_second_driver).unwrap();
+            write!(&mut text,"],\"rhythm_pitch\":{},\"rhythm_amount\":{},\"generator_owned\":{},\"generator_rhythm\":{},\"duck_depth\":{},\"duck_release\":{},\"head_spray\":{},\"head_seed\":{},\"head_mode\":{},\"head_first_offset\":{},\"head_second_offset\":{},\"head_drivers\":[{},{}]}}",route.rhythm_pitch.map_or(-1,i32::from),route.rhythm_amount,self.generator_owns(actor),self.generator_rhythm_following(actor),route.duck_depth,route.duck_release,route.head_spray,route.head_seed,route.head_mode,route.head_first_offset,route.head_second_offset,route.head_first_driver,route.head_second_driver).unwrap();
         }
         text.push_str("]}");text
+    }
+
+    pub(crate) fn reset_source_duck(&mut self) {
+        self.source_duck_targets=0;
+        self.source_duck_remaining.fill(0);
     }
 
     pub fn source_route_set(&mut self, message: &str) -> bool {
@@ -89,6 +94,13 @@ impl Engine {
             }
             self.source_automation_seen[actor]=None;
             self.source_automation_cache[actor].fill(None);
+            let mask=1u16<<actor;
+            if previous.duck_source(actor)!=route.duck_source(actor) || previous.rhythm_pitch!=route.rhythm_pitch
+                || previous.duck_release!=route.duck_release {
+                self.source_duck_remaining[actor]=0;
+            }
+            if route.duck_source(actor).is_some() {self.source_duck_targets|=mask;}
+            else {self.source_duck_targets&=!mask;}
             self.source_routes[actor]=route;
             self.dirty=true;
         }
@@ -109,11 +121,56 @@ impl Engine {
             .or_else(||notes().max_by_key(|note|note.tick)).cloned()
     }
 
+    /// Finish the current master tick after every donor has reported its accepted hits.
+    /// Only sequenced NoteOn velocity is edited. Holds, note-offs and their order stay with the gate owner.
+    fn apply_source_duck(&mut self,events:&mut [OutEvent]) {
+        let mut gains=[10_000u16;NUM_TRACKS];
+        let mut targets=self.source_duck_targets;
+        let mut sounding=false;
+        while targets!=0 {
+            let actor=targets.trailing_zeros() as usize;
+            targets&=targets-1;
+            let remaining=self.source_duck_remaining[actor];
+            if remaining==0 {continue;}
+            let route=self.source_routes[actor];
+            let available=route.rhythm.is_some_and(|source|
+                self.source_playing_slots[source.track]==Some(source.slot) && self.tracks[source.track].clips[source.slot].exists())
+                && self.source_playing_slots[actor].is_some() && !self.generator_free(actor)
+                && !(self.recording && self.records_track(actor));
+            if !available {self.source_duck_remaining[actor]=0;continue;}
+            let attenuation=u32::from(route.duck_depth)*100*u32::from(remaining)/u32::from(route.duck_ticks());
+            gains[actor]=10_000-attenuation as u16;
+            self.source_duck_remaining[actor]=remaining-1;
+            sounding=true;
+        }
+        if sounding {
+            for event in events {
+                if let OutEvent::NoteOn{track,vel,..}=event {
+                    let gain=gains[usize::from(*track)];
+                    if gain<10_000 && *vel!=0 {
+                        *vel=((u32::from(*vel)*u32::from(gain)+5000)/10_000).max(1) as u8;
+                    }
+                }
+            }
+        }
+    }
+
     /// Raw source views are resolved only at accepted rhythm attacks. No cached
     /// pointers survive an edit, launch, load, or eviction. At most MAX_NOTES
     /// entries are examined per source attack, never on an idle audio block.
     fn source_attack(&mut self, rhythm_track: usize, rhythm_slot: usize, rhythm: &crate::source_route::RhythmAttack, out: &mut Vec<OutEvent>) {
         use crate::source_route::ClipRef;
+        // Raw donor decisions are available here even when the destination uses its own clock.
+        let mut targets=self.source_duck_targets;
+        while targets!=0 {
+            let actor=targets.trailing_zeros() as usize;
+            targets&=targets-1;
+            let route=self.source_routes[actor];
+            if route.rhythm==Some(ClipRef{track:rhythm_track,slot:rhythm_slot})
+                && rhythm.duration(route.rhythm_pitch).is_some() {
+                self.source_duck_remaining[actor]=route.duck_ticks();
+            }
+        }
         for actor in 0..NUM_TRACKS {
             let route=self.source_routes[actor];
             let capture=self.head_motion_capture_active(actor);

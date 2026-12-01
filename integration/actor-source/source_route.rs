@@ -38,6 +38,9 @@ pub struct Route {
     pub rhythm: Option<ClipRef>,
     pub rhythm_pitch: Option<u8>,
     pub rhythm_amount: u8,
+    pub duck_depth: u8,
+    /// 0..4 indexes sixteenth, eighth, quarter, half or whole note recovery.
+    pub duck_release: u8,
     pub alignment: Alignment,
     /// EventHeads reads each accepted rhythm attack as one event-group step.
     /// Head 1 always reads forward. 0=solo; 1=+reverse; 2=+ping-pong;
@@ -72,7 +75,7 @@ pub struct Route {
 }
 impl Default for Route {
     fn default()->Self {
-        Self {enabled:false,pitch:None,rhythm:None,rhythm_pitch:None,rhythm_amount:100,
+        Self {enabled:false,pitch:None,rhythm:None,rhythm_pitch:None,rhythm_amount:100,duck_depth:0,duck_release:2,
             alignment:Alignment::default(),head_mode:1,head_first_offset:0,
             head_second_offset:0,head_first_driver:0,head_second_driver:0,head_capture:false,head_spray:0,head_seed:0,expression:None,expression_fit:false,
             instrument:None,instrument_fit:false,hb_render:None,instrument_linear:false,hb_render_linear:false,instrument_driver:0,hb_render_driver:0,note_ops:None,
@@ -94,11 +97,17 @@ impl Route {
             (usize::from(self.head_spray),crate::humanize::Humanize::seed(actor,slot,phase))
         })
     }
+    pub fn duck_source(self,actor:usize)->Option<ClipRef> {
+        self.rhythm.filter(|source|self.duck_depth>0 && source.track!=actor)
+    }
+    pub fn duck_ticks(self)->u16 {
+        (crate::TICKS_PER_STEP as u16)<<self.duck_release
+    }
     /// A destination loop alone cannot prove the period of independent donors.
     /// Keep this conservative across donor stop/mute and recording fallback.
     pub fn has_independent_sources(self, actor:usize, slot:usize)->bool {
         let own=ClipRef{track:actor,slot};
-        self.enabled && [self.pitch,self.rhythm,self.expression,self.instrument,
+        self.duck_source(actor).is_some() || self.enabled && [self.pitch,self.rhythm,self.expression,self.instrument,
             self.hb_render,self.note_ops,self.grid_holds,self.gestures]
             .into_iter().flatten().any(|source|source!=own)
     }
@@ -118,13 +127,14 @@ impl Route {
     /// 33: opt-in head motion capture during an ordinary actor Record take
     /// (requires independent pitch and rhythm sources). Default Off.
     /// 34–35: optional spray radius (0–8 onset groups) and variation seed (0–127).
+    /// 36–37: optional velocity duck depth (0..100%) and recovery (0..4).
     /// Optional fields 24/25 select Instrument/HB read mode (0 Step, 1 Linear).
     /// Optional fields 26/27 select Instrument/HB position drivers (0 Clock, 1/2 Input, 3..18 Field).
     /// Legacy seven/nine/eleven/thirteen/fifteen/seventeen-field routes retain Own for omitted dimensions.
     /// A -1 track with -1 slot means that actor's own playing clip.
     pub fn parse(message: &str) -> Option<(usize, Self)> {
         let values: Vec<i32> = message.split_whitespace().map(str::parse).collect::<Result<_,_>>().ok()?;
-        if values.len()!=7 && values.len()!=9 && values.len()!=11 && values.len()!=13 && values.len()!=15 && values.len()!=17 && !(19..=27).contains(&values.len()) && values.len()!=30 && values.len()!=32 && values.len()!=33 && values.len()!=35 {return None;}
+        if values.len()!=7 && values.len()!=9 && values.len()!=11 && values.len()!=13 && values.len()!=15 && values.len()!=17 && !(19..=27).contains(&values.len()) && values.len()!=30 && values.len()!=32 && values.len()!=33 && values.len()!=35 && values.len()!=37 {return None;}
         if values.iter().skip(23).take(2).any(|mode|!(0..=1).contains(mode)) || values.iter().skip(25).take(2).any(|driver|!(0..=18).contains(driver)) {return None;}
         if values.get(19).is_some_and(|value|!(0..=1).contains(value)) || values.get(20).is_some_and(|value|!(0..=1).contains(value)) {return None;}
         if values.get(21).is_some_and(|pitch|!(-1..=127).contains(pitch)) {return None;}
@@ -134,7 +144,9 @@ impl Route {
             || values.iter().skip(30).take(2).any(|driver|!(0..=20).contains(driver))
             || values.get(32).is_some_and(|capture|!(0..=1).contains(capture))
             || values.get(33).is_some_and(|radius|!(0..=8).contains(radius))
-            || values.get(34).is_some_and(|seed|!(0..=127).contains(seed)) {return None;}
+            || values.get(34).is_some_and(|seed|!(0..=127).contains(seed))
+            || values.get(35).is_some_and(|depth|!(0..=100).contains(depth))
+            || values.get(36).is_some_and(|release|!(0..=4).contains(release)) {return None;}
         let [actor,enabled,pitch_track,pitch_slot,rhythm_track,rhythm_slot,timeline] = &values[..7] else { return None; };
         if !(0..NUM_TRACKS as i32).contains(actor) || !(0..=1).contains(enabled) || !(0..=3).contains(timeline) { return None; }
         fn reference(track: i32, slot: i32) -> Option<Option<ClipRef>> {
@@ -153,6 +165,8 @@ impl Route {
             head_first_driver:values.get(30).copied().unwrap_or(0) as u8,
             head_second_driver:values.get(31).copied().unwrap_or(0) as u8,
             head_capture:values.get(32)==Some(&1),
+            duck_depth:values.get(35).copied().unwrap_or(0) as u8,
+            duck_release:values.get(36).copied().unwrap_or(2) as u8,
             head_spray:values.get(33).copied().unwrap_or(0) as u8,
             head_seed:values.get(34).copied().unwrap_or(0) as u8,
             expression:if values.len()>=9 {reference(values[7],values[8])?} else {None},
@@ -179,7 +193,8 @@ impl Route {
         // Preserve the older route encoding unless the new mode is selected.
         let driven=self.instrument_driver!=0 || self.hb_render_driver!=0;
         let head_driven=self.head_first_driver!=0 || self.head_second_driver!=0;
-        let spray=self.head_spray!=0 || self.head_seed!=0;
+        let duck=self.duck_depth!=0 || self.duck_release!=2;
+        let spray=self.head_spray!=0 || self.head_seed!=0 || duck;
         let heads=self.alignment==Alignment::EventHeads ||
             self.head_mode!=1 || self.head_first_offset!=0 || self.head_second_offset!=0 || head_driven || self.head_capture || spray;
         let extended=self.instrument_linear || self.hb_render_linear || driven || heads;
@@ -193,6 +208,7 @@ impl Route {
         if head_driven || self.head_capture || spray {message.push_str(&format!(" {} {}",self.head_first_driver,self.head_second_driver));}
         if self.head_capture || spray {message.push_str(if self.head_capture {" 1"} else {" 0"});}
         if spray {message.push_str(&format!(" {} {}",self.head_spray,self.head_seed));}
+        if duck {message.push_str(&format!(" {} {}",self.duck_depth,self.duck_release));}
         message
     }
 }

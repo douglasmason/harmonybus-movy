@@ -105,6 +105,31 @@ static void test_part_library(void){
     for(int pitch=0;pitch<128;pitch++)assert(duet_balance[2][pitch]==0);
     set("chord_select","off");render(8);
     puts("Travis picking: thumb and treble on one channel across C and D major, balanced MIDI releases");
+    /* Compare the same Comp phrase and real kick/snare clip with the depth bypassed and enabled. */
+    int dry[16],dry_count=0;
+    velocity_channel_filter=2;
+    for(int pass=0;pass<2;pass++){
+        set("state","movy1\nbpm 12000\nlink 0\ntk 2 0 0\ntk 4 0 0\ncl 2 0 32 0 \ncl 4 0 16 0 0:12:36:110:0;48:12:38:90:2\ndrumout 4 1\n");
+        load_part("stock","11");
+        set("ch2:midi_fx1:render_channel","3");
+        char route[192];
+        snprintf(route,sizeof(route),"source 2 0 -1 -1 4 0 0 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 0 0 36 100 0 0 0 0 1 0 0 0 0 0 0 0 %d 2",pass?60:0);
+        set("cmd",route);set("cmd","play");render(20);
+        set("chord_select","0,0,1,0,1,0,1,12");render(650);
+        source_velocity_count=0;capture_source_velocity=1;render(400);capture_source_velocity=0;
+        set("cmd","stop");render(16);set("chord_select","off");render(4);
+        if(!pass){
+            dry_count=source_velocity_count;memcpy(dry,source_velocities,sizeof(dry));
+        }else{
+            assert(dry_count==source_velocity_count && dry_count>=4);
+            /* The second bar starts with a pinch, then an eighth-note answer and the next thumb. */
+            for(int note=0;note<2;note++)assert(abs(source_velocities[note]*100-dry[note]*40)<=100);
+            assert(abs(source_velocities[2]*100-dry[2]*70)<=100);
+            assert(source_velocities[3]==dry[3]);
+        }
+    }
+    velocity_channel_filter=-1;
+    puts("Velocity duck: the real kick softens both guitar strings, the snare leaves recovery intact");
     set("state","movy1\nbpm 12000\nlink 0\ntk 1 0 0\ncl 1 0 16 0 \n");
     set("ch1:mix","1,0,0,0,0");set("ch1:midi_fx1:render_channel","2");set("ch1:midi_fx1:play_bypass","Off");
     set("joint_links","0,1,1,-2,-1,0;4,0,0,0,0,0;8,0,0,0,0,0;12,0,0,0,0,0");

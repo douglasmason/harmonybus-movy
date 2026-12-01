@@ -18,6 +18,8 @@ def patch_source_routing(root: Path) -> None:
     source = replace_once(source, 'pub struct Engine {', '''pub struct Engine {
     pub source_routes: [crate::source_route::Route; NUM_TRACKS],
     pub source_position_inputs: crate::position_inputs::Inputs,
+    source_duck_targets: u16,
+    source_duck_remaining: [u16; NUM_TRACKS],
     source_cursors: [crate::source_route::Cursor; NUM_TRACKS],
     source_positions: [u32; NUM_TRACKS],
     source_playing_slots: [Option<usize>; NUM_TRACKS],
@@ -27,6 +29,8 @@ def patch_source_routing(root: Path) -> None:
     source_automation_mask: [u8; NUM_TRACKS],''')
     source = replace_once(source, '            hb_weave:', '''            source_routes: [Default::default(); NUM_TRACKS],
             source_position_inputs: Default::default(),
+            source_duck_targets: 0,
+            source_duck_remaining: [0; NUM_TRACKS],
             source_cursors: [Default::default(); NUM_TRACKS],
             source_positions: [0; NUM_TRACKS],
             source_playing_slots: [None; NUM_TRACKS],
@@ -38,19 +42,33 @@ def patch_source_routing(root: Path) -> None:
     source = replace_once(source, '                if let Some(slot) = t.queued_slot.take() {', '''                if let Some(slot) = t.queued_slot.take() {
                     self.source_automation_seen.fill(None);
                     for actor in 0..NUM_TRACKS {
+                        if actor==index || self.source_routes[actor].duck_source(actor).is_some_and(|source|source.track==index) {
+                            self.source_duck_remaining[actor]=0;
+                        }
                         if actor==index || self.source_cursors[actor].source.is_some_and(|source|source.track==index) {
                             self.source_cursors[actor]=Default::default();
                         }
                     }''')
-    source = replace_once(source, '    fn start_transport(&mut self) {', '    fn start_transport(&mut self) {\n        self.source_cursors.fill(Default::default());\n        self.source_automation_seen.fill(None);')
+    source = replace_once(source, '    fn start_transport(&mut self) {', '    fn start_transport(&mut self) {\n        self.source_cursors.fill(Default::default());\n        self.source_automation_seen.fill(None);\n        self.source_duck_remaining.fill(0);')
     source = replace_once(source, '        if self.count_in_left == 0 {\n            for ti in 0..NUM_TRACKS {', '''        if self.count_in_left == 0 {
             for ti in 0..NUM_TRACKS {
                 self.source_positions[ti]=self.tracks[ti].pos_tick;
                 self.source_playing_slots[ti]=self.tracks[ti].playing_slot.filter(|_|!self.tracks[ti].muted);
             }
+            let duck_events_start=out.len();
             self.source_automation_tick(out);
             self.source_grid_tick(out);
             for ti in 0..NUM_TRACKS {''')
+    source = replace_once(source, """                    self.step_tick(ti, out);
+                }
+            }
+""", """                    self.step_tick(ti, out);
+                }
+            }
+            if self.source_duck_targets!=0 {
+                self.apply_source_duck(&mut out[duck_events_start..]);
+            }
+""")
     source = source.replace('if self.gates[gi].track == ti as u8 {', 'if self.gates[gi].clock_track == ti as u8 {')
     source = source.replace('if self.gates[gi].track==ti as u8 {', 'if self.gates[gi].clock_track==ti as u8 {')
     source = replace_once(source, 'if !self.tracks[ti].muted {\n                        out.push(OutEvent::PolyPressure', 'if !self.tracks[gate.track as usize].muted {\n                        out.push(OutEvent::PolyPressure')
@@ -86,7 +104,7 @@ impl Engine {
     source = replace_once(source, '                // Advance + wrap inside the loop window', '''                if let Some(rhythm)=source_duration.as_ref() { self.source_attack(ti,slot,rhythm,out); }
                 // Advance + wrap inside the loop window''')
     source = replace_once(source, '    pub fn stop(&mut self, out: &mut Vec<OutEvent>) {',
-        '    pub fn stop(&mut self, out: &mut Vec<OutEvent>) {\n        self.source_automation_release(out);')
+        '    pub fn stop(&mut self, out: &mut Vec<OutEvent>) {\n        self.source_duck_remaining.fill(0);\n        self.source_automation_release(out);')
     source = replace_once(source, '            let base = self.tracks[track].lane_base[lane as usize];',
         '            if self.source_automation_mask[track] & (1 << lane) != 0 {continue;}\n            let base = self.tracks[track].lane_base[lane as usize];')
     for signature, notification in (
@@ -133,7 +151,7 @@ impl Engine {
         if *route != Default::default() {s.push_str(&format!("sr {}\\n",route.message(actor)));}
     }
     for (ti, t) in engine.tracks.iter().enumerate() {''')
-    source = replace_once(source, '    engine.host_transport_attached = false;', '    engine.host_transport_attached = false;\n    engine.source_routes.fill(Default::default());\n    engine.source_automation_invalidate();')
+    source = replace_once(source, '    engine.host_transport_attached = false;', '    engine.host_transport_attached = false;\n    engine.source_routes.fill(Default::default());\n    engine.reset_source_duck();\n    engine.source_automation_invalidate();')
     source = replace_once(source, '            Some("swing") => {', '            Some("sr") => {engine.source_route_set(&it.collect::<Vec<_>>().join(" "));}\n            Some("swing") => {')
     path.write_text(source)
     # A configured source route replaces the clip side of Joint Follow/Guide,
@@ -177,7 +195,7 @@ impl Engine {
         const routeKeys=[...allSourceKeys.slice(0,6),allSourceKeys[20],allSourceKeys[21]];
         const automationKeys=[...allSourceKeys.slice(8,12),allSourceKeys[19],allSourceKeys[22],allSourceKeys[23]];
         const gestureKeys=allSourceKeys.slice(16,18);
-        const expressionKeys=[...allSourceKeys.slice(6,8),allSourceKeys[18]];
+        const expressionKeys=[...allSourceKeys.slice(6,8),allSourceKeys[18],allSourceKeys[3],allSourceKeys[4],allSourceKeys[20],...allSourceKeys.slice(34,36)];
         const expressionLevel='joint_source_expression_'+role;
         hierarchy.levels[expressionLevel]={name:name+' Source Expression',knobs:expressionKeys,params:expressionKeys.map(key=>({key}))};
         hierarchy.levels['joint_actor_'+role].params.push({level:expressionLevel});
