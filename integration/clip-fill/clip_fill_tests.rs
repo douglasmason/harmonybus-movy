@@ -602,6 +602,10 @@ mod recorded_xy_bake_tests {
         engine.source_routes[3].head_first_driver=0;
         assert!(engine.fill_preview(request).contains("each active head"),"unrecorded clock phase is ambiguous");
         engine=setup_head_motion();
+        engine=setup_head_motion();
+        engine.source_routes[3].duck_depth=50;
+        assert!(engine.fill_preview(request).contains("Turn off velocity ducking"));
+        engine.source_routes[3].duck_depth=0;
         engine.recording=true;
         bake(&mut engine,request);
         assert!(engine.part_result.contains("recording"));

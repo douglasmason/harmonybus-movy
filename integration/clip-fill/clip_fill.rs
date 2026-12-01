@@ -97,6 +97,7 @@ impl Engine {
         let route=self.source_routes[actor];
         if !motion.exists() || !route.enabled || route.alignment!=crate::source_route::Alignment::EventHeads
             || route.rhythm_amount!=100 {return Err("Choose an Event Heads actor with full rhythm following");}
+        if route.duck_source(actor).is_some(){return Err("Turn off velocity ducking for Recorded XY Bake");}
         // This first parity contract is intentionally narrow: every event must
         // have exactly one deterministic donor clock and its captured 14-bit XY.
         if route.expression.is_some()||route.note_ops.is_some()||route.grid_holds.is_some()

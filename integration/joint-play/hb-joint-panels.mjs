@@ -155,7 +155,7 @@ const sourceRoutes=new Map();
 globalThis.host_module_get_param=key=>key.startsWith('source_route_')?(sourceRoutes.get(Number(key.slice(13)))??`${key.slice(13)} 0 -1 -1 -1 -1 0`):nativeGet(key);
 globalThis.host_module_set_param_blocking=(key,value,timeout)=>{
  if(key==='cmd')for(const command of value.split(';'))if(command.startsWith('source ')){
-  const fields=command.slice(7).split(' ').map(Number);assert([23,30,32,33,35].includes(fields.length),'legacy or recorded head route');if(fields[6]===3)assert([30,32,33,35].includes(fields.length));sourceRoutes.set(fields[0],fields.join(' '));
+  const fields=command.slice(7).split(' ').map(Number);assert([23,30,32,33,35,37].includes(fields.length),'legacy or recorded head route');if(fields[6]===3)assert([30,32,33,35,37].includes(fields.length));sourceRoutes.set(fields[0],fields.join(' '));
  }
  return nativeSet?.(key,value,timeout);
 };
@@ -260,6 +260,14 @@ for(const group of [0,3]){
  assert.equal(sourceRoutes.get(actor)?.split(' ')[6],'1','Pitch alignment retained');
  assert.equal(sourceRoutes.get(actor)?.split(' ')[21],'38','Expression edits preserve the rhythm filter');
  assert.equal(Number(sourceRoutes.get(actor)?.split(' ')[22]),followAmount,'Expression edits preserve Follow Amount');
+ assert.deepEqual([3,4,5,6,7].map(slot=>page.keyAt(slot)),
+     ['rhythm_track','rhythm_slot','rhythm_pitch','duck_depth','duck_release'].map(field=>'joint_source_3_'+field));
+ assert.equal(page.performanceGet('joint_source_3_duck_release'),'1/4');
+ page.knobTurn(6,4);flush(page);page.knobTurn(7,4);flush(page);
+ assert.deepEqual(sourceRoutes.get(actor).split(' ').map(Number).slice(35),[4,3]);
+ assert.equal(sourceRoutes.get(actor).split(' ')[21],'38');
+ page.knobTurn(6,-4);flush(page);page.knobTurn(7,-4);flush(page);
+ assert.equal(sourceRoutes.get(actor).split(' ').length,32,'default duck pair compacts out');
  const automationPage=page.ctl.pages.findIndex(item=>item.keys?.includes('joint_source_3_instrument_track'));
  assert(automationPage>=0);page.goToPage(automationPage);flush(page);
  page.knobTurn(0,4);flush(page);

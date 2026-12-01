@@ -17,6 +17,8 @@ Movy hbclean.366 added a second reader of Capture history that opens an editable
 
 **Travis Pick 2b** adds a two-bar fingerpicking phrase to the Comp library. Broken Chord already plays individual upper tones, and Root / Fifth already supplies the thumb rhythm in the bass library. The new gesture is a pinch, where the low and high strings start together and ring for different lengths. A stock Comp clip can already represent it. Loading one clip keeps the two voices on the same instrument and leaves the Bass actor available. [Play the pattern](travis-pick.md)
 
+The Open-Field Sidechain experiment now runs in the existing **Source Expression** panel. A rhythm-source clip and lane can reduce the velocity of new actor notes on a kick and let later attacks recover. The compiled MIDI chain exercises it with Travis Pick's low and high strings. A recorded Euclidean donor uses the same accepted-hit path. [Velocity ducking controls](rhythm-velocity-duck.md)
+
 ## Try the change
 
 1. In Normal Play, play C, E and G on a melodic track without arming Record. Leave the transport as it is.

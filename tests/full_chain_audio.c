@@ -16,6 +16,7 @@ static unsigned routed_channel_on[16];
 static int source_velocity_check;
 static int drum_output_check;
 static int drum_clip_capture,drum_clip_packet_count,drum_clip_packets[128][3];
+static int velocity_channel_filter=-1;
 static int capture_source_velocity,source_velocity_count,source_velocities[16];
 static int capture_edges,edge_count,edges[128];
 static int move_play_presses,move_play_releases;
@@ -45,7 +46,8 @@ static int send_packet(const uint8_t *packet,int length){
         assert((packet[1]&15)==0);assert(packet[2]==38);
         if((packet[1]&0xf0)==0x90&&packet[3])assert(packet[3]==101);
     }
-    if(capture_source_velocity&&(packet[1]&0xf0)==0x90&&packet[3]){
+    if(capture_source_velocity&&(packet[1]&0xf0)==0x90&&packet[3]
+       && (velocity_channel_filter<0||(packet[1]&15)==velocity_channel_filter)){
         assert(source_velocity_count<16);source_velocities[source_velocity_count++]=packet[3];
     }
     if(capture_edges&&((packet[1]&0xf0)==0x90||(packet[1]&0xf0)==0x80)){
