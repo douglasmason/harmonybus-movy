@@ -73,7 +73,7 @@ export function overviewGet(base:number,key:string):string|null {
     const actor=base+Number(match[1]),field=match[2];
     const state=snapshot('source-'+actor,()=>typeof host_module_get_param==='function'?host_module_get_param('source_preview_'+actor):null);
     if(state?.schema!==1||state.actor!==actor)return 'Unavailable';
-    if(field==='state')return !state.playing?'Stopped':state.muted?'Muted':state.recording?'Recording own':state.generator_owned?(state.generator_rhythm&&state.rhythm_amount!==0?'Generator follow':'Generator own'):state.enabled?(state.alignment===3?'Event Heads':state.alignment===2?'Weave Fit':state.timeline?'Weave Time':'Weave Seq'):'Own playback';
+    if(field==='state')return !state.playing?'Stopped':state.muted?'Muted':state.recording?(state.enabled&&state.alignment===3&&state.head_capture?'Recording Heads XY':'Recording own'):state.generator_owned?(state.generator_rhythm&&state.rhythm_amount!==0?'Generator follow':'Generator own'):state.enabled?(state.alignment===3?(state.head_events>0?'Event Heads · '+state.head_events+' XY samples':'Event Heads'):state.alignment===2?'Weave Fit':state.timeline?'Weave Time':'Weave Seq'):'Own playback';
     if(field==='gates')return Number.isInteger(state.gates)?String(state.gates):'--';
     if(field==='notes'){
         if(!Array.isArray(state.notes))return '--';
@@ -95,7 +95,7 @@ export function overviewGet(base:number,key:string):string|null {
             Number.isInteger(positions[index])&&positions[index]>=0?
             ' '+Math.round(100*positions[index]/16383)+'%':'').join('');
         return label+' H'+(state.head_mode===0?'1':'1+2')+' '+
-            (state.head_first_offset??0)+':'+(state.head_second_offset??0)+driven;
+            (state.head_first_offset??0)+':'+(state.head_second_offset??0)+driven+(state.head_spray?' ±'+state.head_spray:'');
     }
     if(!Number.isFinite(source.phase_ticks)||!Number.isFinite(source.length_ticks)||source.length_ticks<=0)return label+' --';
     const fitted=(field==='pitch'&&state.alignment===2)||(field==='expression'&&state.expression_fit===true)||(field==='instrument'&&state.instrument_fit===true);
