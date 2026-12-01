@@ -74,7 +74,10 @@ actor's playing and active clips match.
 Bake currently requires an entire matching **one-to-one, original-rate**
 actor/rhythm loop, a plain note rhythm clip without time-variant triggers,
 operations, automation, generators or render modifications, 100% follow
-amount, and recorded coordinates for *every* rhythm attack. It rejects
+amount, and a captured position for every active head on *every* rhythm attack.
+Clock or missing Field values can play live through the advancing cursor.
+Choose a connected Field or Input for each active head when recording a take
+you intend to bake. A Single head needs only its first position. It rejects
 different lengths, missing attack samples, routed expression or additional
 operations/gestures/HB render automation and overflowing note capacity.
 A melodic pitch source must have saved input-key intent. This makes the

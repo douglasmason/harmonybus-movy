@@ -156,6 +156,9 @@ impl Engine {
                 };
                 (value>=0).then_some(value as u16)
             });
+            if positions[0].is_none() || (route.head_mode!=0 && positions[1].is_none()) {
+                return Err("Bake needs a captured position for each active head");
+            }
             let onset=crate::midi_grain::live_next_onset(pitch,previous).ok_or("No input note groups")?;
             let (first,second)=crate::midi_grain::live_head_onsets_driven(pitch,onset,
                 route.head_mode as usize,route.head_first_offset as usize,
@@ -170,7 +173,7 @@ impl Engine {
                     if result.notes.len()>=MAX_NOTES{return Err("Recorded XY Bake exceeds note capacity");}
                     let mut note=original.clone();note.tick=tick;
                     note.step=(tick/TICKS_PER_STEP) as u16;
-                    note.gate=gate.min(duration-tick).max(1);
+                    note.gate=gate;
                     note.vel=destination.as_ref().map_or(100,|entry|entry.vel);
                     note.actions=destination.as_ref().and_then(|entry|entry.actions);
                     note.pressure=destination.as_ref().map_or_else(Vec::new,|entry|entry.pressure.clone());
@@ -360,7 +363,7 @@ impl Engine {
                 if !settings.mapped(){return Err("Destination needs Relative or Split mapping");}
             }
             let recipe=plan.clip.recipe.get_or_insert(crate::clip_recipe::Recipe{name:"Clip-Fill".into(),settings,gate:100});
-            if plan.lanes.is_none(){recipe.gate=100;}
+            if plan.lanes.is_none() && request_parts.get(5)!=Some(&4){recipe.gate=100;}
             Some(baseline)
         };
         let lanes=plan.lanes.as_ref().map(|source|remap_part_lanes(&mut plan.clip,source,&self.tracks[track])).transpose()?;

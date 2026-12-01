@@ -453,7 +453,7 @@ mod recorded_xy_bake_tests {
             if track==3&&!source_route{engine.tracks[track].clips[5].release_pass_flags();}
         }
         let mut events=Vec::new();
-        for tick in 0..384 {
+        for tick in 0..768 {
             let mut output=Vec::new();engine.advance_block(250,&mut output);
             for event in output {
                 if matches!(event,OutEvent::NoteOn{track:3,..}|OutEvent::NoteOff{track:3,..}) {
@@ -537,6 +537,24 @@ mod recorded_xy_bake_tests {
         assert_eq!(live.undo_snapshot(),before);
     }
     #[test]
+    fn bake_preserves_gates_across_loop_boundary_and_saved_gate_scale() {
+        let setup=|| {
+            let mut engine=setup_head_motion();
+            engine.source_routes[3].head_mode=0;
+            engine.tracks[2].clips[0].notes.last_mut().unwrap().gate=84;
+            engine.tracks[3].clips[0].recipe=Some(crate::clip_recipe::Recipe{
+                name:"Performance".into(),settings:Settings::comp(),gate:75});
+            engine
+        };
+        let original=trace(setup(),true);
+        let mut engine=setup();
+        bake(&mut engine,"3_0_0_0_1_4");
+        let result=&engine.tracks[3].clips[5];
+        assert_eq!(result.recipe.as_ref().unwrap().gate,75);
+        assert!(result.notes.iter().any(|note|note.tick==336&&note.gate==84));
+        assert_eq!(trace(engine,false),original);
+    }
+    #[test]
     fn missing_samples_stale_sources_wrong_actor_and_other_routes_fail_closed() {
         let mut engine=setup_head_motion();
         let request="3_0_0_0_1_4";
@@ -570,6 +588,13 @@ mod recorded_xy_bake_tests {
             engine.fill_target("3_5"),Settings::comp().wire());
         apply_batch(&mut engine,&keep,&mut out);
         assert!(engine.part_result.contains("Own content"));
+        engine.tracks[3].clips[0].shared_events[0].value.b=-1;
+        assert!(engine.fill_preview(request).contains("each active head"));
+        engine.source_routes[3].head_mode=0;
+        assert!(!engine.fill_preview(request).starts_with("error:"),"inactive head needs no coordinate");
+        engine.source_routes[3].head_first_driver=0;
+        assert!(engine.fill_preview(request).contains("each active head"),"unrecorded clock phase is ambiguous");
+        engine=setup_head_motion();
         engine.recording=true;
         bake(&mut engine,request);
         assert!(engine.part_result.contains("recording"));
