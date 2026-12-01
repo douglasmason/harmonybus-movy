@@ -39,7 +39,7 @@ impl Engine {
                 write!(&mut text,"{{\"track\":{},\"slot\":{},\"active\":{},\"phase_ticks\":{},\"selection_phase_ticks\":{},\"length_ticks\":{}}}",reference.track,reference.slot,active,phase,selected,clip.length_ticks()).unwrap();
             } else {text.push_str("null");}
         }
-        write!(&mut text,"],\"rhythm_pitch\":{},\"rhythm_amount\":{},\"generator_owned\":{},\"generator_rhythm\":{},\"head_mode\":{},\"head_first_offset\":{},\"head_second_offset\":{},\"head_capture\":{},\"head_events\":{},\"head_drivers\":[{},{}],\"head_positions\":[{},{}],\"notes\":[",route.rhythm_pitch.map_or(-1,i32::from),route.rhythm_amount,self.generator_owns(actor),self.generator_rhythm_following(actor),route.head_mode,route.head_first_offset,route.head_second_offset,route.head_capture,
+        write!(&mut text,"],\"rhythm_pitch\":{},\"rhythm_amount\":{},\"generator_owned\":{},\"generator_rhythm\":{},\"head_spray\":{},\"head_seed\":{},\"head_mode\":{},\"head_first_offset\":{},\"head_second_offset\":{},\"head_capture\":{},\"head_events\":{},\"head_drivers\":[{},{}],\"head_positions\":[{},{}],\"notes\":[",route.rhythm_pitch.map_or(-1,i32::from),route.rhythm_amount,self.generator_owns(actor),self.generator_rhythm_following(actor),route.head_spray,route.head_seed,route.head_mode,route.head_first_offset,route.head_second_offset,route.head_capture,
             track.playing().map_or(0,|clip|clip.shared_events.iter().filter(|event|event.kind==3).count()),
             route.head_first_driver,route.head_second_driver,
             self.source_position_inputs.position(actor,route.head_first_driver).map_or(-1,i32::from),
@@ -75,7 +75,7 @@ impl Engine {
                     write!(&mut text,"{{\"track\":{},\"slot\":{},\"active\":{},\"phase_ticks\":{},\"length_ticks\":{},\"speed_num\":{},\"speed_den\":{}}}",reference.track,reference.slot,active,track.pos_tick.saturating_sub(clip.loop_start_ticks()),clip.length_ticks(),clip.scale_num,clip.scale_den).unwrap();
                 } else {text.push_str("null");}
             }
-            write!(&mut text,"],\"rhythm_pitch\":{},\"rhythm_amount\":{},\"generator_owned\":{},\"generator_rhythm\":{},\"head_mode\":{},\"head_first_offset\":{},\"head_second_offset\":{},\"head_drivers\":[{},{}]}}",route.rhythm_pitch.map_or(-1,i32::from),route.rhythm_amount,self.generator_owns(actor),self.generator_rhythm_following(actor),route.head_mode,route.head_first_offset,route.head_second_offset,route.head_first_driver,route.head_second_driver).unwrap();
+            write!(&mut text,"],\"rhythm_pitch\":{},\"rhythm_amount\":{},\"generator_owned\":{},\"generator_rhythm\":{},\"head_spray\":{},\"head_seed\":{},\"head_mode\":{},\"head_first_offset\":{},\"head_second_offset\":{},\"head_drivers\":[{},{}]}}",route.rhythm_pitch.map_or(-1,i32::from),route.rhythm_amount,self.generator_owns(actor),self.generator_rhythm_following(actor),route.head_spray,route.head_seed,route.head_mode,route.head_first_offset,route.head_second_offset,route.head_first_driver,route.head_second_driver).unwrap();
         }
         text.push_str("]}");text
     }
@@ -193,7 +193,7 @@ impl Engine {
                 let Some(pair)=crate::midi_grain::live_head_onsets_driven(clip,onset,
                     route.head_mode as usize,route.head_first_offset as usize,
                     route.head_second_offset as usize,Some(cursor.accepted as usize),
-                    head_positions) else {continue;};
+                    head_positions,route.head_spray_at(actor,actor_slot,captured_phase)) else {continue;};
                 pair
             } else {(onset,None)};
             cursor.onset=Some(onset);

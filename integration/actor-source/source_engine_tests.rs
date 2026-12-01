@@ -708,13 +708,19 @@ mod live_midi_head_tests {
     }
     #[test]
     fn record_head_motion_samples_only_accepted_attacks_and_replays_exact_midi_gates() {
+        for radius in [0,2] {
+            check_head_motion_replay(radius);
+        }
+    }
+    fn check_head_motion_replay(radius:u8) {
         use crate::shared_context::Value;
         let mut engine=engine_with_sparse_source();
         let mut route=engine.source_routes[3];
         route.head_capture=true;
+        route.head_spray=radius;route.head_seed=if radius==0 {0} else {41};
         route.head_first_driver=3;route.head_second_driver=4;
         assert!(engine.source_route_set(&route.message(3)));
-        assert_eq!(route.message(3).split_whitespace().count(),33);
+        assert_eq!(route.message(3).split_whitespace().count(),if radius==0 {33} else {35});
         engine.recording=true;engine.rec_track=3;
         let mut original=Vec::new();
         for position in 0..384 {
@@ -754,7 +760,7 @@ mod live_midi_head_tests {
         route.head_capture=false;
         route.head_first_driver=19;route.head_second_driver=20;
         assert!(replay.source_route_set(&route.message(3)));
-        assert_eq!(route.message(3).split_whitespace().count(),32);
+        assert_eq!(route.message(3).split_whitespace().count(),if radius==0 {32} else {35});
         let mut playback=Vec::new();
         for position in 0..384 {
             // Observed live channels can disappear: recorded clip events
@@ -828,6 +834,22 @@ mod live_midi_head_tests {
         assert_eq!(engine.undo_snapshot(),before);
         assert!(engine.source_route_set(&legacy));
         assert!(!engine.source_routes[3].head_capture);
+    }
+    #[test]
+    fn spray_wire_rejects_partial_and_out_of_range_updates_atomically() {
+        let mut engine=engine_with_sparse_source();
+        let mut route=engine.source_routes[3];
+        route.head_seed=127;
+        assert!(route.head_spray_at(3,0,123).is_none(),"zero radius bypasses the draw");
+        route.head_spray=8;
+        let wire=route.message(3);
+        assert!(engine.source_route_set(&wire));
+        assert_eq!(engine.source_routes[3],route);
+        let prefix=wire.rsplitn(3,' ').last().unwrap();
+        for invalid in ["1","-1 0","9 0","2 -1","2 128","2 3 4"] {
+            assert!(!engine.source_route_set(&format!("{prefix} {invalid}")));
+            assert_eq!(engine.source_routes[3],route);
+        }
     }
     #[test]
     fn source_reorder_and_follower_pitch_mapping_keep_rhythm_independence() {

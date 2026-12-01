@@ -499,6 +499,44 @@ mod recorded_xy_bake_tests {
         assert_eq!(live.undo_snapshot(),before);
     }
     #[test]
+    fn seeded_spray_matches_baked_note_and_gate_trace_including_reassigned_axes() {
+        let request="3_0_0_0_1_4";
+        let setup=|seed:u8| {
+            let mut engine=setup_head_motion();
+            let route=&mut engine.source_routes[3];
+            route.head_spray=1;
+            route.head_seed=seed;
+            route.head_first_driver=20;
+            route.head_second_driver=19;
+            engine
+        };
+        let mut traces=Vec::new();
+        for seed in [0,37,127] {
+            let mut live=setup(seed);
+            let original=trace(setup(seed),true);
+            assert!(!original.is_empty());
+            let preview=live.fill_preview(request);
+            assert_eq!(live.fill_preview(request),preview);
+            let pitch_before=live.tracks[1].clips[0].notes.clone();
+            bake(&mut live,request);
+            assert!(live.part_result.starts_with("Filled"),"{}",live.part_result);
+            assert_eq!(live.tracks[1].clips[0].notes,pitch_before);
+            assert_eq!(trace(live,false),original);
+            traces.push(original);
+        }
+        assert_ne!(traces[0],traces[1]);
+        assert_ne!(traces[1],traces[2]);
+        let mut live=setup(37);
+        let preview=live.fill_preview(request);
+        let command=format!("clipfill 3 5 {} {request} {} {} own",
+            live.fill_target("3_5"),preview.split('|').next().unwrap(),Settings::comp().wire());
+        live.source_routes[3].head_seed=38;
+        let before=live.undo_snapshot();
+        apply_batch(&mut live,&command,&mut Vec::new());
+        assert!(live.part_result.contains("Source changed"));
+        assert_eq!(live.undo_snapshot(),before);
+    }
+    #[test]
     fn missing_samples_stale_sources_wrong_actor_and_other_routes_fail_closed() {
         let mut engine=setup_head_motion();
         let request="3_0_0_0_1_4";

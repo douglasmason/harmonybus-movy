@@ -55,5 +55,7 @@ def patch_capture(root: Path) -> None:
         new = prefix + "input_key: if rendered { None } else { self.follower_inputs[track].map(|mut key|{key.transpose=self.active_clip_transpose(track) as i8;key}) },"
         source = replace_once(source, old, new, "Capture note identity")
     tests: Path = Path(__file__).resolve().parent.parent / "integration/capture_tests.rs"
-    source += "\n" + tests.read_text()
+    motif_reader: Path = tests.with_name("capture_motif.rs")
+    (core / motif_reader.name).write_text(motif_reader.read_text())
+    source += '\ninclude!("capture_motif.rs");\n' + tests.read_text()
     path.write_text(source)

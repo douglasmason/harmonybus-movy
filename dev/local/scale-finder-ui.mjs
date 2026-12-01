@@ -25,6 +25,7 @@ export function mountScaleFinderUI({send,isBrowser}){
  const functionCurrent=document.querySelector('#finder-function-current');
  const functionTimeline=document.querySelector('#finder-function-timeline');
  const apply=document.querySelector('#finder-apply');
+ const phrase=document.querySelector('#finder-phrase');
  const clear=document.querySelector('#finder-clear');
  let active=false,started=false,requestedListening=false,listenPending=false,stopPending=false,lastCandidates='',lastChroma='';
  let lastFinder=null,lastFunctionRender='',previousHasEvidence=false;
@@ -148,6 +149,7 @@ export function mountScaleFinderUI({send,isBrowser}){
  };
  clear.onclick=()=>{request('clear',null);functionTracker.reset();renderFunctionTimeline();};
  apply.onclick=()=>request('apply',null);
+ phrase.onclick=()=>request('recentPhrase',null);
  function update(frame){
    const finder=frame?.scaleFinding;
    if(!isBrowser()||!finder?.active){if(active)stop();return;}
@@ -178,6 +180,7 @@ export function mountScaleFinderUI({send,isBrowser}){
    listen.setAttribute('aria-pressed',String(shouldListen));
    listen.textContent=shouldListen?'Stop listening (Sample)':'Start listening (Sample)';
    if(layout.value!==finder.layout)layout.value=finder.layout;
+   phrase.disabled=finder.layout==='family'||finder.overridePanel||finder.nativeMicDiagnosticsOpen;
    if(tonic.value!==String(finder.tonic))tonic.value=String(finder.tonic);
    if(Number(windowSlider.value)!==finder.windowMs)windowSlider.value=String(finder.windowMs);
    const shownWindow=(finder.windowMs/1000).toFixed(2)+' s';

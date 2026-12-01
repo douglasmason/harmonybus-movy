@@ -95,7 +95,7 @@ export function overviewGet(base:number,key:string):string|null {
             Number.isInteger(positions[index])&&positions[index]>=0?
             ' '+Math.round(100*positions[index]/16383)+'%':'').join('');
         return label+' H'+(state.head_mode===0?'1':'1+2')+' '+
-            (state.head_first_offset??0)+':'+(state.head_second_offset??0)+driven;
+            (state.head_first_offset??0)+':'+(state.head_second_offset??0)+driven+(state.head_spray?' ±'+state.head_spray:'');
     }
     if(!Number.isFinite(source.phase_ticks)||!Number.isFinite(source.length_ticks)||source.length_ticks<=0)return label+' --';
     const fitted=(field==='pitch'&&state.alignment===2)||(field==='expression'&&state.expression_fit===true)||(field==='instrument'&&state.instrument_fit===true);

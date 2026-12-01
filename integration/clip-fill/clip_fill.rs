@@ -121,13 +121,12 @@ impl Engine {
             ||!rhythm_clip.shared_events.is_empty()||rhythm_clip.notes.iter().any(|note|note.suppress||note.rendered) {
             return Err("Use a plain unmodified rhythm clip for exact Bake");
         }
-        if source_clip.notes.iter().any(|note|note.rendered ||
+        if source_clip.notes.iter().any(|note|note.suppress || note.rendered ||
             (!note.actions.as_ref().is_some_and(crate::recorded_actions::chord_selection)
                 &&note.input_key.or(source_clip.input_key).is_none())) {
             return Err("Recorded XY pitch source needs saved input keys");
         }
-        let mut pitch=source_clip.clone();
-        for note in &mut pitch.notes {note.fired=false;note.suppress=false;}
+        let pitch=source_clip;
         let mut attacks=std::collections::BTreeMap::<u32,u32>::new();
         for note in &rhythm_clip.notes {
             if note.vel==0 || note.tick>=duration {continue;}
@@ -149,12 +148,18 @@ impl Engine {
                 |entry|(entry.kind,entry.tick)).ok()
                 .map(|index|motion.shared_events[index])
                 .ok_or("Record one complete XY motion pass before Bake")?;
-            let positions=[event.value.a,event.value.b]
-                .map(|value|(value>=0).then_some(value as u16));
-            let onset=crate::midi_grain::live_next_onset(&pitch,previous).ok_or("No input note groups")?;
-            let (first,second)=crate::midi_grain::live_head_onsets_driven(&pitch,onset,
+            let captured=[event.value.a,event.value.b];
+            let drivers=[route.head_first_driver,route.head_second_driver];
+            let positions=[0,1].map(|head| {
+                let value=match drivers[head] {
+                    19=>captured[0], 20=>captured[1], 0=>-1, _=>captured[head],
+                };
+                (value>=0).then_some(value as u16)
+            });
+            let onset=crate::midi_grain::live_next_onset(pitch,previous).ok_or("No input note groups")?;
+            let (first,second)=crate::midi_grain::live_head_onsets_driven(pitch,onset,
                 route.head_mode as usize,route.head_first_offset as usize,
-                route.head_second_offset as usize,Some(ordinal),positions)
+                route.head_second_offset as usize,Some(ordinal),positions,route.head_spray_at(actor,slot,tick))
                 .ok_or("Recorded event head settings invalid")?;
             previous=Some(onset);
             let destination=self.source_note_at(own,tick);

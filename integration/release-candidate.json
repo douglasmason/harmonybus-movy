@@ -1,8 +1,8 @@
 {
-  "version": "0.34.1-hbclean.365",
-  "previous_version": "0.34.1-hbclean.364",
+  "version": "0.34.1-hbclean.367",
+  "previous_version": "0.34.1-hbclean.366",
   "workflow": "chord-play.yml",
-  "title": "Movy 0.34.1-hbclean.365 — record/replay and Bake sparse MIDI head XY",
+  "title": "Movy 0.34.1-hbclean.367 \u2014 seeded Event Head spray, XY recording and Bake",
   "notes": "docs/head-motion-record-bake.md",
   "assets": [
     "harmonybus-movy-module.tar.gz",

@@ -151,11 +151,11 @@ const {installEditGuard,setUndoStrict}=await import('../dist/esm/undo/record.js'
 installEditGuard();setUndoStrict(true);
 const nativeGet=globalThis.host_module_get_param;
 const nativeSet=globalThis.host_module_set_param_blocking;
-const sourceRoutes=new Map(),sourceCommands=[];
+const sourceRoutes=new Map();
 globalThis.host_module_get_param=key=>key.startsWith('source_route_')?(sourceRoutes.get(Number(key.slice(13)))??`${key.slice(13)} 0 -1 -1 -1 -1 0`):nativeGet(key);
 globalThis.host_module_set_param_blocking=(key,value,timeout)=>{
  if(key==='cmd')for(const command of value.split(';'))if(command.startsWith('source ')){
-  const fields=command.slice(7).split(' ').map(Number);assert([23,30,32,33].includes(fields.length),'legacy or recorded head route');if(fields[6]===3)assert([30,32,33].includes(fields.length));sourceCommands.push(fields.join(' '));sourceRoutes.set(fields[0],fields.join(' '));
+  const fields=command.slice(7).split(' ').map(Number);assert([23,30,32,33,35].includes(fields.length),'legacy or recorded head route');if(fields[6]===3)assert([30,32,33,35].includes(fields.length));sourceRoutes.set(fields[0],fields.join(' '));
  }
  return nativeSet?.(key,value,timeout);
 };
@@ -215,16 +215,21 @@ for(const group of [0,3]){
  assert.equal(page.keyAt(5),'joint_source_3_head_capture','page reentry retains the capture knob');
  // Schwung list knobs require SIX detents per enum entry and drop partial
  // accumulation on direction reversal. A single -1 is intentionally inert.
- const beforeTurn=sourceCommands.length;
- const debugMeta=page.ctl.state?.metaIndex?.getOrGuess?.('joint_source_3_head_capture');
- const debugBefore=page.ctl.state?.knobStates?.['joint_source_3_head_capture'];
+ assert.equal(page.ctl.metaAt(5).writeOnly,false,'Record Head XY is a persistent switch');
  page.knobTurn(5,-6);flush(page);
- const debugAfter=page.ctl.state?.knobStates?.['joint_source_3_head_capture'];
- console.log('HEAD_CAPTURE_TURN_DEBUG',JSON.stringify({pageIndex:page.pageIndex,keyAt5:page.keyAt(5),routes:sourceRoutes.get(actor),lastCommands:sourceCommands.slice(beforeTurn),ctlState:page.ctl.state?.values?.['joint_source_3_head_capture'],meta:debugMeta?{type:debugMeta.type,kind:debugMeta.kind,options:debugMeta.options,turn:debugMeta.turn}:null,beforeKnob:debugBefore,afterKnob:debugAfter}));
  assert.equal(page.performanceGet('joint_source_3_head_capture'),'Off',
      'Capture Off is reachable through Schwung-native six-detent enum navigation');
  assert.equal(sourceRoutes.get(actor)?.split(' ').length,32,
      'disabled capture retains former 32-field route: '+sourceRoutes.get(actor));
+ assert.equal(page.keyAt(6),'joint_source_3_head_spray');
+ assert.equal(page.keyAt(7),'joint_source_3_head_seed');
+ page.knobTurn(6,4);flush(page);page.knobTurn(7,4);flush(page);
+ const sprayed=sourceRoutes.get(actor).split(' ').map(Number);
+ assert.equal(sprayed.length,35);
+ assert.equal(sprayed[32],0);
+ assert.deepEqual(sprayed.slice(33),[1,4]);
+ page.knobTurn(6,-4);flush(page);page.knobTurn(7,-4);flush(page);
+ assert.equal(sourceRoutes.get(actor).split(' ').length,32,'reset both spray fields to restore compact encoding');
  page.goToPage(sourcePage);flush(page);
  page.knobTurn(5,-4);flush(page);
  assert.equal(sourceRoutes.get(actor)?.split(' ')[6],'2','Fit restored without dropping head settings');
