@@ -32,8 +32,15 @@ fn write(engine:&mut Engine,request:&str,out:&mut Vec<OutEvent>)->String {
             assert!(!engine.playing);assert_eq!(engine.tracks[2].playing_slot,None);assert_eq!(engine.tracks[2].active_clip,0);
             apply_batch(&mut engine,"uswap 101 102",&mut output);assert_eq!(engine.undo_snapshot(),before);
             write(&mut engine,&format!("{bank}_{choice}_99_99_3_2"),&mut output);
-            let expected_steps:Vec<_>=(0..48).filter(|step|expected.clip.notes.iter().any(|note|note.step==step%expected.clip.length_steps)).collect();
-            assert_eq!(engine.tracks[2].clips[5].notes.iter().map(|note|note.step).collect::<Vec<_>>(),expected_steps);
+            let mut expected_attacks=Vec::new();
+            for start in (0..48).step_by(usize::from(expected.clip.length_steps)) {
+                for note in &expected.clip.notes {
+                    let step=start+note.step;
+                    if step<48 {expected_attacks.push((step,note.pitch));}
+                }
+            }
+            let attacks=engine.tracks[2].clips[5].notes.iter().map(|note|(note.step,note.pitch)).collect::<Vec<_>>();
+            assert_eq!(attacks,expected_attacks);
             assert_eq!(engine.tracks[2].clips[5].length_steps,48);
             assert!(engine.fill_preview(&format!("{bank}_{choice}_1_0_1_0")).contains("original rhythm"));
         }
