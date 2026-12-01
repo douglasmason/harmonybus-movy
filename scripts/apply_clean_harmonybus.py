@@ -730,6 +730,8 @@ def main() -> int:
     patch_automation_reader(root)
     from patch_position_inputs import patch_position_inputs
     patch_position_inputs(root)
+    from patch_source_routing import finish_source_feedback
+    finish_source_feedback(root)
     print("HarmonyBus clean integration applied")
     return 0
 

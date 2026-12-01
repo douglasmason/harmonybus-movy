@@ -1,9 +1,9 @@
 {
-  "version": "0.34.1-hbclean.369",
-  "previous_version": "0.34.1-hbclean.368",
+  "version": "0.34.1-hbclean.370",
+  "previous_version": "0.34.1-hbclean.369",
   "workflow": "chord-play.yml",
-  "title": "Movy 0.34.1-hbclean.369 \u2014 kick-driven follower velocity",
-  "notes": "docs/rhythm-velocity-duck.md",
+  "title": "Movy 0.34.1-hbclean.370 \u2014 see rhythm-source hits and follower attacks",
+  "notes": "docs/source-rhythm-feedback.md",
   "assets": [
     "harmonybus-movy-module.tar.gz",
     "SHA256SUMS",

@@ -71,7 +71,7 @@ export function overviewGet(base:number,key:string):string|null {
     }
     const match=/^joint_preview_([0-3])_(.+)$/.exec(key);if(!match)return '--';
     const actor=base+Number(match[1]),field=match[2];
-    const state=snapshot('source-'+actor,()=>typeof host_module_get_param==='function'?host_module_get_param('source_preview_'+actor):null);
+    const state=sourceSnapshot(actor);
     if(state?.schema!==1||state.actor!==actor)return 'Unavailable';
     if(field==='state')return !state.playing?'Stopped':state.muted?'Muted':state.recording?(state.enabled&&state.alignment===3&&state.head_capture?'Recording Heads XY':'Recording own'):state.generator_owned?(state.generator_rhythm&&state.rhythm_amount!==0?'Generator follow':'Generator own'):state.enabled?(state.alignment===3?(state.head_events>0?'Event Heads · '+state.head_events+' XY samples':'Event Heads'):state.alignment===2?'Weave Fit':state.timeline?'Weave Time':'Weave Seq'):'Own playback';
     if(field==='gates')return Number.isInteger(state.gates)?String(state.gates):'--';
@@ -102,4 +102,8 @@ export function overviewGet(base:number,key:string):string|null {
     const fitted=(field==='pitch'&&state.alignment===2)||(field==='expression'&&state.expression_fit===true)||(field==='instrument'&&state.instrument_fit===true);
     const phase=fitted&&Number.isFinite(source.selection_phase_ticks)?source.selection_phase_ticks:source.phase_ticks;
     return label+' '+Math.round(100*phase/source.length_ticks)+'%'+(fitted?' fit':'');
+}
+
+export function sourceSnapshot(actor:number):any {
+    return snapshot('source-'+actor,()=>typeof host_module_get_param==='function'?host_module_get_param('source_preview_'+actor):null);
 }

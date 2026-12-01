@@ -19,6 +19,8 @@ def patch_source_routing(root: Path) -> None:
     pub source_routes: [crate::source_route::Route; NUM_TRACKS],
     pub source_position_inputs: crate::position_inputs::Inputs,
     source_duck_targets: u16,
+    rhythm_feedback_targets: u16,
+    rhythm_feedback: [crate::source_route::RhythmFeedback; NUM_TRACKS],
     source_duck_remaining: [u16; NUM_TRACKS],
     source_cursors: [crate::source_route::Cursor; NUM_TRACKS],
     source_positions: [u32; NUM_TRACKS],
@@ -30,6 +32,8 @@ def patch_source_routing(root: Path) -> None:
     source = replace_once(source, '            hb_weave:', '''            source_routes: [Default::default(); NUM_TRACKS],
             source_position_inputs: Default::default(),
             source_duck_targets: 0,
+            rhythm_feedback_targets: 0,
+            rhythm_feedback: [Default::default(); NUM_TRACKS],
             source_duck_remaining: [0; NUM_TRACKS],
             source_cursors: [Default::default(); NUM_TRACKS],
             source_positions: [0; NUM_TRACKS],
@@ -39,6 +43,7 @@ def patch_source_routing(root: Path) -> None:
             source_automation_cache: [[None;8];NUM_TRACKS],
             source_automation_mask: [0; NUM_TRACKS],
             hb_weave:''')
+    source = replace_once(source, '        if self.master_tick % crate::TICKS_PER_BAR as u64 == 0 {\n', '        if self.master_tick % crate::TICKS_PER_BAR as u64 == 0 {\n            self.rhythm_feedback.fill(Default::default());\n')
     source = replace_once(source, '                if let Some(slot) = t.queued_slot.take() {', '''                if let Some(slot) = t.queued_slot.take() {
                     self.source_automation_seen.fill(None);
                     for actor in 0..NUM_TRACKS {
@@ -55,7 +60,7 @@ def patch_source_routing(root: Path) -> None:
                 self.source_positions[ti]=self.tracks[ti].pos_tick;
                 self.source_playing_slots[ti]=self.tracks[ti].playing_slot.filter(|_|!self.tracks[ti].muted);
             }
-            let duck_events_start=out.len();
+            let rhythm_events_start=out.len();
             self.source_automation_tick(out);
             self.source_grid_tick(out);
             for ti in 0..NUM_TRACKS {''')
@@ -65,8 +70,8 @@ def patch_source_routing(root: Path) -> None:
 """, """                    self.step_tick(ti, out);
                 }
             }
-            if self.source_duck_targets!=0 {
-                self.apply_source_duck(&mut out[duck_events_start..]);
+            if self.rhythm_feedback_targets!=0 {
+                self.finish_source_rhythm(&mut out[rhythm_events_start..]);
             }
 """)
     source = source.replace('if self.gates[gi].track == ti as u8 {', 'if self.gates[gi].clock_track == ti as u8 {')
@@ -104,7 +109,7 @@ impl Engine {
     source = replace_once(source, '                // Advance + wrap inside the loop window', '''                if let Some(rhythm)=source_duration.as_ref() { self.source_attack(ti,slot,rhythm,out); }
                 // Advance + wrap inside the loop window''')
     source = replace_once(source, '    pub fn stop(&mut self, out: &mut Vec<OutEvent>) {',
-        '    pub fn stop(&mut self, out: &mut Vec<OutEvent>) {\n        self.source_duck_remaining.fill(0);\n        self.source_automation_release(out);')
+        '    pub fn stop(&mut self, out: &mut Vec<OutEvent>) {\n        self.rhythm_feedback.fill(Default::default());\n        self.source_duck_remaining.fill(0);\n        self.source_automation_release(out);')
     source = replace_once(source, '            let base = self.tracks[track].lane_base[lane as usize];',
         '            if self.source_automation_mask[track] & (1 << lane) != 0 {continue;}\n            let base = self.tracks[track].lane_base[lane as usize];')
     for signature, notification in (
@@ -134,6 +139,7 @@ impl Engine {
     source += '\n' + (assets / 'source_grid.rs').read_text()
     source += '\n' + (assets / 'source_grid_tests.rs').read_text()
     path.write_text(source)
+
     path = core / 'grid.rs'
     source = path.read_text()
     source = replace_once(source, 'let next=if state.muted {0} else {state.playing_slot.map_or(0,|slot|mask(&state.clips[slot],state.pos_tick))};',
@@ -245,3 +251,15 @@ impl Engine {
     for relative in ('src/seq/constants.ts', 'engine/crates/movy-dsp/src/lib.rs'):
         path = root / relative
         path.write_text(path.read_text().replace('0.71.0-hb209-field5', '0.71.0-hb214-hbrender1'))
+
+
+def finish_source_feedback(root: Path) -> None:
+    """Attach the display to the final shared Joint renderer and its existing refresh."""
+    path: Path = root / 'src/seq/joint-play.ts'
+    assets: Path = Path(__file__).resolve().parents[1] / 'integration/actor-source'
+    (path.parent / 'rhythm-feedback.ts').write_text((assets / 'rhythm-feedback.ts').read_text())
+    source: str = "import {drawRhythmFeedback,tickRhythmFeedback} from './rhythm-feedback.js';\n" + path.read_text()
+    source = replace_once(source, 'page.tick();paintJointKnobs(page);', 'page.tick();paintJointKnobs(page);tickRhythmFeedback(baseTrack(),page);')
+    source = replace_once(source, "    page.render('Joint G'+(appState.focusGroup+1));",
+                          "    page.render('Joint G'+(appState.focusGroup+1));\n    drawRhythmFeedback(baseTrack(),page);")
+    path.write_text(source)

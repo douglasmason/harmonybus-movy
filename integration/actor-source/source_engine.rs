@@ -54,7 +54,16 @@ impl Engine {
                 write!(&mut text,"{}",pitch).unwrap();count+=1;
             }
         }
-        write!(&mut text,"],\"gates\":{}}}",gates).unwrap();
+        write!(&mut text,"],\"gates\":{}",gates).unwrap();
+        if route.observes_rhythm(actor) {
+            let feedback=self.rhythm_feedback[actor];
+            let step=if self.playing && self.master_tick>0 && self.count_in_left==0 {
+                self.rhythm_feedback_step() as i32
+            } else {-1};
+            write!(&mut text,",\"rhythm_feedback\":{{\"step\":{},\"hits\":{},\"notes\":{},\"softened\":{}}}",
+                step,feedback.hits,feedback.notes,feedback.softened).unwrap();
+        }
+        text.push('}');
         Some(text)
     }
 
@@ -83,6 +92,8 @@ impl Engine {
     pub(crate) fn reset_source_duck(&mut self) {
         self.source_duck_targets=0;
         self.source_duck_remaining.fill(0);
+        self.rhythm_feedback_targets=0;
+        self.rhythm_feedback.fill(Default::default());
     }
 
     pub fn source_route_set(&mut self, message: &str) -> bool {
@@ -95,6 +106,9 @@ impl Engine {
             self.source_automation_seen[actor]=None;
             self.source_automation_cache[actor].fill(None);
             let mask=1u16<<actor;
+            self.rhythm_feedback[actor]=Default::default();
+            if route.observes_rhythm(actor) {self.rhythm_feedback_targets|=mask;}
+            else {self.rhythm_feedback_targets&=!mask;}
             if previous.duck_source(actor)!=route.duck_source(actor) || previous.rhythm_pitch!=route.rhythm_pitch
                 || previous.duck_release!=route.duck_release {
                 self.source_duck_remaining[actor]=0;
@@ -121,12 +135,16 @@ impl Engine {
             .or_else(||notes().max_by_key(|note|note.tick)).cloned()
     }
 
+    /// service_tick increments the transport tick before running the sequencers.
+    fn rhythm_feedback_step(&self)->u32 {
+        (self.master_tick.saturating_sub(1) % u64::from(crate::TICKS_PER_BAR)) as u32 / TICKS_PER_STEP
+    }
+
     /// Finish the current master tick after every donor has reported its accepted hits.
-    /// Only sequenced NoteOn velocity is edited. Holds, note-offs and their order stay with the gate owner.
-    fn apply_source_duck(&mut self,events:&mut [OutEvent]) {
+    fn finish_source_rhythm(&mut self,events:&mut [OutEvent]) {
         let mut gains=[10_000u16;NUM_TRACKS];
         let mut targets=self.source_duck_targets;
-        let mut sounding=false;
+        let cell=1u16<<self.rhythm_feedback_step();
         while targets!=0 {
             let actor=targets.trailing_zeros() as usize;
             targets&=targets-1;
@@ -138,18 +156,21 @@ impl Engine {
                 && self.source_playing_slots[actor].is_some() && !self.generator_free(actor)
                 && !(self.recording && self.records_track(actor));
             if !available {self.source_duck_remaining[actor]=0;continue;}
+            if remaining==route.duck_ticks() {self.rhythm_feedback[actor].hits|=cell;}
             let attenuation=u32::from(route.duck_depth)*100*u32::from(remaining)/u32::from(route.duck_ticks());
             gains[actor]=10_000-attenuation as u16;
             self.source_duck_remaining[actor]=remaining-1;
-            sounding=true;
         }
-        if sounding {
-            for event in events {
-                if let OutEvent::NoteOn{track,vel,..}=event {
-                    let gain=gains[usize::from(*track)];
-                    if gain<10_000 && *vel!=0 {
-                        *vel=((u32::from(*vel)*u32::from(gain)+5000)/10_000).max(1) as u8;
-                    }
+        for event in events {
+            if let OutEvent::NoteOn{track,vel,..}=event {
+                let actor=usize::from(*track);
+                if *vel==0 || self.rhythm_feedback_targets & (1u16<<actor)==0 {continue;}
+                self.rhythm_feedback[actor].notes|=cell;
+                let gain=gains[actor];
+                if gain<10_000 {
+                    let original=*vel;
+                    *vel=((u32::from(original)*u32::from(gain)+5000)/10_000).max(1) as u8;
+                    if *vel<original {self.rhythm_feedback[actor].softened|=cell;}
                 }
             }
         }
@@ -190,6 +211,9 @@ impl Engine {
             // The lane filter belongs to the selected donor, not the actor's
             // complementary own rhythm. Own-source routes retain legacy filtering.
             let Some(duration)=rhythm.duration(if following {route.rhythm_pitch}else{None}) else {continue;};
+            if incoming!=own {
+                self.rhythm_feedback[actor].hits|=1u16<<self.rhythm_feedback_step();
+            }
             // A donor can run before its destination in the track loop. Resolve
             // destination controls first, without advancing its clock or replaying
             // an actor that already ran (and may now point at the next tick).
