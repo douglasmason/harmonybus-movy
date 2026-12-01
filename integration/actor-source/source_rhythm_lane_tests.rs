@@ -354,4 +354,44 @@ mod velocity_duck_tests {
         assert_eq!(engine.source_routes[3].message(3),before);
         assert_eq!(engine.source_duck_targets,0);
     }
+
+    #[test]
+    fn preview_separates_kicks_own_notes_and_actual_velocity_changes_in_both_track_orders() {
+        for donor in [1,4] {
+            let mut engine=fixture(donor,60);
+            // The second kick falls in a rest. The following note is already at MIDI's minimum.
+            let notes=&mut engine.tracks[3].clips[0].notes;
+            notes.retain(|note|note.tick!=48);
+            notes.iter_mut().find(|note|note.tick==72).unwrap().vel=1;
+            for _ in 0..=96 {engine.service_tick(&mut Vec::new());}
+            let preview=engine.source_preview(3).unwrap();
+            assert!(preview.contains(r#""rhythm_feedback":{"step":4,"hits":5,"notes":27,"softened":19}"#),"{preview}");
+            assert_eq!(engine.source_preview(3).unwrap(),preview);
+            assert!(!engine.source_preview(donor).unwrap().contains("rhythm_feedback"));
+            engine.tracks[donor].muted=true;
+            for _ in 97..=crate::TICKS_PER_BAR {engine.service_tick(&mut Vec::new());}
+            assert!(engine.source_preview(3).unwrap().contains(r#""step":0,"hits":0,"notes":1,"softened":0"#));
+            engine.stop(&mut Vec::new());
+            assert!(engine.source_preview(3).unwrap().contains(r#""step":-1,"hits":0,"notes":0,"softened":0"#));
+        }
+    }
+
+    #[test]
+    fn preview_follows_weave_decisions_without_requiring_duck_and_resets_on_route_changes() {
+        let mut engine=fixture(4,0);
+        let route=Route{enabled:true,..engine.source_routes[3]};
+        assert!(engine.source_route_set(&route.message(3)));
+        for _ in 0..=48 {engine.service_tick(&mut Vec::new());}
+        assert!(engine.source_preview(3).unwrap().contains(r#""step":2,"hits":5,"notes":5,"softened":0"#));
+        let own=Route{rhythm_amount:0,..route};
+        assert!(engine.source_route_set(&own.message(3)));
+        for _ in 49..=72 {engine.service_tick(&mut Vec::new());}
+        assert!(engine.source_preview(3).unwrap().contains(r#""step":3,"hits":0,"notes":8,"softened":0"#));
+        let saved=crate::persist::serialize(&engine);
+        let mut restored=Engine::new(48000,12000);
+        assert!(crate::persist::load(&mut restored,&saved));
+        assert!(restored.source_preview(3).unwrap().contains(r#""hits":0,"notes":0,"softened":0"#));
+        assert!(engine.source_route_set(&Route::default().message(3)));
+        assert!(!engine.source_preview(3).unwrap().contains("rhythm_feedback"));
+    }
 }

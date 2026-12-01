@@ -117,6 +117,15 @@ static void test_part_library(void){
         set("cmd",route);set("cmd","play");render(20);
         set("chord_select","0,0,1,0,1,0,1,12");render(650);
         source_velocity_count=0;capture_source_velocity=1;render(400);capture_source_velocity=0;
+        char preview[4096];
+        assert(api->get_param(instance,"source_preview_2",preview,sizeof(preview))>0);
+        const char *feedback=strstr(preview,"\"rhythm_feedback\":{");
+        if(pass){
+            unsigned step=0,hits=0,notes=0,softened=0;
+            assert(feedback && sscanf(feedback,"\"rhythm_feedback\":{\"step\":%u,\"hits\":%u,\"notes\":%u,\"softened\":%u",
+                &step,&hits,&notes,&softened)==4);
+            assert(step<16 && hits==1 && (notes&5)==5 && (softened&5)==5 && !(softened&~notes));
+        }else assert(!feedback);
         set("cmd","stop");render(16);set("chord_select","off");render(4);
         if(!pass){
             dry_count=source_velocity_count;memcpy(dry,source_velocities,sizeof(dry));

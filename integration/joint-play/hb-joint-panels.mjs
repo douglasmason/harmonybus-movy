@@ -382,6 +382,26 @@ for(const group of [0,3]){
  assert.equal(page.performanceGet('joint_preview_3_state'),'Generator own');
  previewValue=JSON.stringify({schema:1,actor:group*4+3,playing:true,recording:true,enabled:true,generator_owned:true,generator_rhythm:true});now+=101;
  assert.equal(page.performanceGet('joint_preview_3_state'),'Recording own');
+ const feedbackSnapshot={schema:1,actor:group*4+3,playing:true,duck_depth:60,rhythm_pitch:36,
+  sources:[null,{track:4,slot:0,active:true}],rhythm_feedback:{step:2,hits:5,notes:3,softened:1}};
+ previewValue=JSON.stringify(feedbackSnapshot);now+=101;
+ page.goToPage(preview);flush(page);
+ const originalRect=globalThis.fill_rect,rects=[];
+ globalThis.fill_rect=(...args)=>{rects.push(args.join(','));originalRect(...args);};
+ const paint=()=>{rects.length=0;joint.renderJoint();return rects;};
+ const bars=paint();
+ assert(bars.includes('32,25,4,6,1')&&bars.includes('42,25,4,6,1'),'accepted source hits at 1 and 3');
+ assert(bars.includes('32,37,4,6,1')&&bars.includes('33,38,2,4,0'),'softer first attack');
+ assert(bars.includes('37,37,4,6,1')&&!bars.includes('38,38,2,4,0'),'ordinary second attack');
+ assert(bars.includes('42,45,4,2,1'),'transport cursor');
+ const feedbackReads=previewReads;paint();assert.equal(previewReads,feedbackReads,'reuse visible snapshot');
+ page.knobTouch(2,true);assert(!paint().includes('32,25,4,6,1'),'touch reveals the existing knob readout');
+ page.knobTouch(2,false);
+ page.goToPage(overview);flush(page);const hiddenReads=previewReads;now+=101;
+ assert(!paint().includes('32,25,4,6,1'));assert.equal(previewReads,hiddenReads,'other pages do not read the rhythm display');
+ page.goToPage(preview);flush(page);
+ previewValue='bad JSON';now+=101;assert(!paint().includes('32,25,4,6,1'),'dropped snapshot removes stale hits');
+ globalThis.fill_rect=originalRect;
  previewValue='bad JSON';now+=101;
  assert.equal(page.performanceGet('joint_preview_3_notes'),'Unavailable','failure replaces old output');
  previewValue=null;now+=101;

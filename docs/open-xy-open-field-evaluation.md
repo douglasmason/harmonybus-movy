@@ -19,6 +19,8 @@ Movy hbclean.366 added a second reader of Capture history that opens an editable
 
 The Open-Field Sidechain experiment now runs in the existing **Source Expression** panel. A rhythm-source clip and lane can reduce the velocity of new actor notes on a kick and let later attacks recover. The compiled MIDI chain exercises it with Travis Pick's low and high strings. A recorded Euclidean donor uses the same accepted-hit path. [Velocity ducking controls](rhythm-velocity-duck.md)
 
+Open-XY Euclidean Arp shows pattern hits, the playhead and the current note separately. Movy’s Euclidean editor already shows its programmed pattern. **Joint Play → Source Preview** now adds the selected donor’s accepted hits alongside the receiving actor’s sequencer attacks over the current bar. A hollow note marks a measured reduction in velocity. [Open-XY player and display](https://github.com/yfukami/op-xy-euclidean-arp/tree/0ea39fe0055346ecb4b7e05a176521245034bb51/machines/euclidean_arp) · [Read the two rows](source-rhythm-feedback.md)
+
 ## Try the change
 
 1. In Normal Play, play C, E and G on a melodic track without arming Record. Leave the transport as it is.

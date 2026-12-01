@@ -4,6 +4,15 @@ use crate::track::{CLIPS_PER_TRACK, NUM_TRACKS};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClipRef { pub track: usize, pub slot: usize }
 
+/// Activity seen in the current transport bar, grouped into sixteenths for display.
+/// A chord or retrigger in the same cell costs no extra space.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RhythmFeedback {
+    pub hits: u16,
+    pub notes: u16,
+    pub softened: u16,
+}
+
 /// Accepted raw onsets for one clip tick. Constructed only when a note fires;
 /// never retained across ticks and never allocated on the heap. Separate gates
 /// prevent a simultaneous snare from extending a kick-only follower's note.
@@ -99,6 +108,9 @@ impl Route {
     }
     pub fn duck_source(self,actor:usize)->Option<ClipRef> {
         self.rhythm.filter(|source|self.duck_depth>0 && source.track!=actor)
+    }
+    pub fn observes_rhythm(self,actor:usize)->bool {
+        (self.enabled || self.duck_depth>0) && self.rhythm.is_some_and(|source|source.track!=actor)
     }
     pub fn duck_ticks(self)->u16 {
         (crate::TICKS_PER_STEP as u16)<<self.duck_release
