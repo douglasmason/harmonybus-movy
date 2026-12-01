@@ -13,6 +13,10 @@ Movy hbclean.366 added a second reader of Capture history that opens an editable
 | Open-XY and Grains | Open-XY main still points to `60a3446`. Staging advanced to `9a6b1b8`, including kit-variant fixtures for the SDK. Grains is still at `7122f94`. Its core defines a per-voice random state, a twenty-grain limit and pitch jitter. Movy's variation picks among existing authored note groups. [Staging fixtures](https://github.com/etcetc000/open-xy/blob/9a6b1b8a7fb5d1b06f00ab2bf2955ffb48f3e765/tests/fixtures/kit_variants.json) · [Grains core](https://github.com/mmockett/OP-XY-Grains/blob/7122f945944ff346bc82092bf4a3ec0a9acda05a/core.h) |
 | Open-Field and its packs | The released-base manifest now identifies **0.32, base 50**. The packs repo's FX Train recipe is **22**. It exposes the selected wagon's own parameter page and makes a saved train available for a sound or the master. This is a model for reusing an actor's editor wherever that actor is selected. The earlier review below records the versions examined on November 28. [Base manifest](https://github.com/LaP0573/open-field/blob/ef2ab725ac3301270ccfa771cf33c3596ea8668b/builder/base-pack.json) · [FX Train recipe](https://github.com/LaP0573/open-field-packs/blob/a23a35c6d3bbc70170ae099fdc12208c2e35d02f/fx%20train/recipe.json) |
 
+## Follow-up on December 1, 2026
+
+**Travis Pick 2b** adds a two-bar fingerpicking phrase to the Comp library. Broken Chord already plays individual upper tones, and Root / Fifth already supplies the thumb rhythm in the bass library. The new gesture is a pinch, where the low and high strings start together and ring for different lengths. A stock Comp clip can already represent it. Loading one clip keeps the two voices on the same instrument and leaves the Bass actor available. [Play the pattern](travis-pick.md)
+
 ## Try the change
 
 1. In Normal Play, play C, E and G on a melodic track without arming Record. Leave the transport as it is.

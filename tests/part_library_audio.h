@@ -82,6 +82,29 @@ static void test_part_library(void){
     char info[256];assert(api->get_param(instance,"part_info_2",info,sizeof(info))>0&&strstr(info,"|75|"));
     set("chord_select","off");render(16);
     puts("Comp library: production mapped playback, harmonic changes, user automation mapping and Set recall pass");
+
+    /* One Comp actor carries both strings through a live conductor change. */
+    set("state","movy1\nbpm 12000\nlink 0\ntk 2 0 0\ncl 2 0 32 0 \n");
+    load_part("stock","11");
+    set("ch2:midi_fx1:render_channel","3");
+    sent_on=sent_off=0;
+    memset(duet_balance,0,sizeof(duet_balance));
+    memset(routed_channel_on,0,sizeof(routed_channel_on));
+    duet_capture=1;capture_register=1;
+    set("cmd","play");render(100);
+    for(int pass=0;pass<2;pass++){
+        set("chord_select",pass?"0,2,1,0,1,0,1,12":"0,0,1,0,1,0,1,12");render(8);
+        rendered_mask=0;register_low=128;register_high=-1;
+        render(1400);
+        unsigned triad=pass?((1u<<2)|(1u<<6)|(1u<<9)):((1u<<0)|(1u<<4)|(1u<<7));
+        assert(rendered_mask==triad);
+        assert(register_high-register_low>=12);
+    }
+    set("cmd","stop");render(16);capture_register=0;duet_capture=0;
+    assert(sent_on>32 && sent_on==sent_off && routed_channel_on[2]==(unsigned)sent_on);
+    for(int pitch=0;pitch<128;pitch++)assert(duet_balance[2][pitch]==0);
+    set("chord_select","off");render(8);
+    puts("Travis picking: thumb and treble on one channel across C and D major, balanced MIDI releases");
     set("state","movy1\nbpm 12000\nlink 0\ntk 1 0 0\ncl 1 0 16 0 \n");
     set("ch1:mix","1,0,0,0,0");set("ch1:midi_fx1:render_channel","2");set("ch1:midi_fx1:play_bypass","Off");
     set("joint_links","0,1,1,-2,-1,0;4,0,0,0,0,0;8,0,0,0,0,0;12,0,0,0,0,0");
