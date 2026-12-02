@@ -191,5 +191,30 @@ static void test_part_library(void){
     assert(routed_channel_on[1]==(unsigned)sent_on);
     set("chord_select","off");render(16);
     puts("Clip Fill: composed bass pitches and comp rhythm render through production HarmonyBus with mapped harmony and paired releases");
+
+    set("state","movy1\nbpm 12000\nlink 0\ntk 2 0 0\ncl 2 0 16 0 \n");
+    load_part("stock","1");
+    set("ch2:midi_fx1:render_channel","3");
+    set("cmd","mute 2 0;non 3 41 111");render(16);set("cmd","nof 3 41");render(74);
+    set("cmd","non 3 43 59");render(28);set("cmd","nof 3 43");render(2);
+    char recent_before[2048],recent_after[2048];
+    assert(api->get_param(instance,"capture_motif_3",recent_before,sizeof(recent_before))>0);
+    assert(strstr(recent_before,"296f") && strstr(recent_before,"2b3b"));
+    fill_part_track(2,"2_0_3_8_1_0");
+    assert(api->get_param(instance,"capture_motif_3",recent_after,sizeof(recent_after))>0);
+    assert(!strcmp(recent_before,recent_after));
+    sent_on=sent_off=0;memset(duet_balance,0,sizeof(duet_balance));duet_capture=1;
+    set("cmd","play");render(100);
+    for(int pass=0;pass<2;pass++){
+        set("chord_select",pass?"0,2,1,0,1,0,1,12":"0,0,1,0,1,0,1,12");render(100);
+        rendered_mask=0;render(1400);
+        unsigned triad=pass?((1u<<2)|(1u<<6)|(1u<<9)):((1u<<0)|(1u<<4)|(1u<<7));
+        assert(rendered_mask==triad);
+    }
+    set("cmd","stop");render(16);duet_capture=0;
+    assert(sent_on>=12 && sent_on==sent_off);
+    for(int pitch=0;pitch<128;pitch++)assert(duet_balance[2][pitch]==0);
+    set("chord_select","off");render(8);
+    puts("Recent rhythm: two live taps drive Comp through C and D major with paired releases and reusable Capture");
 #endif
 }

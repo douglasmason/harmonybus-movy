@@ -1,9 +1,9 @@
 {
-  "version": "0.34.1-hbclean.370",
-  "previous_version": "0.34.1-hbclean.369",
+  "version": "0.34.1-hbclean.371",
+  "previous_version": "0.34.1-hbclean.370",
   "workflow": "chord-play.yml",
-  "title": "Movy 0.34.1-hbclean.370 \u2014 see rhythm-source hits and follower attacks",
-  "notes": "docs/source-rhythm-feedback.md",
+  "title": "Movy 0.34.1-hbclean.371 \u2014 play a Comp clip with the rhythm you just tapped",
+  "notes": "docs/recent-rhythm-fill.md",
   "assets": [
     "harmonybus-movy-module.tar.gz",
     "SHA256SUMS",

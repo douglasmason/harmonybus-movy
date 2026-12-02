@@ -4,6 +4,14 @@ use std::collections::BTreeMap;
 use std::hash::{Hash,Hasher};
 use crate::part_load::{PreparedPart,PartLanes,prepare_part,remap_part_lanes};
 
+/// Rhythm donors contribute one gate and one velocity per onset, regardless of polyphony.
+pub(crate) type RhythmAttacks = BTreeMap<u32,(u32,u8)>;
+pub(crate) fn merge_attack(attacks:&mut RhythmAttacks,tick:u32,gate:u32,velocity:u8) {
+    let attack=attacks.entry(tick).or_insert((1,velocity));
+    attack.0=attack.0.max(gate);
+    attack.1=attack.1.max(velocity);
+}
+
 /// One transient saved-library source; never part of a Set or the Undo snapshot.
 pub struct FillLibrarySource {bank:usize,choice:usize,part:PreparedPart}
 
@@ -232,25 +240,35 @@ impl Engine {
             crate::motif_load::fingerprint(original_pitch).hash(&mut hash);
             return Ok(Plan{clip,signature:hash.finish(),drum:false,lanes:None});
         }
-        let rhythm=if alignment==2 {original_pitch}else{source(rhythm_track,rhythm_slot)?};
         let drum=self.track_is_drum(pitch_track);
         if drum&&alignment!=2{return Err("Drum grooves need Original mode");}
         if drum&&(!original_pitch.locks.is_empty()||original_pitch.notes.iter().any(|note|note.actions.as_ref().is_some_and(|actions|actions.iter().any(|word|*word!=0)))){return Err("Use drum clips without automation or operations");}
         // These are authored notes, not a capture of stochastic/live operations.
-        if !rhythm.trigs.is_empty()||!rhythm.operation_intervals.is_empty()||!rhythm.grid_gates.is_empty()||!original_pitch.shared_events.is_empty()||!original_pitch.operation_intervals.is_empty(){return Err("Use plain clips; live operations need Weaving");}
-        if rhythm.quant!=0||rhythm.scale_num!=rhythm.scale_den {return Err("Rhythm needs original timing/speed");}
+        if !original_pitch.shared_events.is_empty()||!original_pitch.operation_intervals.is_empty(){return Err("Use plain clips; live operations need Weaving");}
         let mut pitch=original_pitch.clone();for note in &mut pitch.notes {note.fired=false;note.suppress=false;}
         if !drum&&pitch.notes.iter().any(|note|note.rendered||(!note.actions.as_ref().is_some_and(crate::recorded_actions::chord_selection)&&note.input_key.or(pitch.input_key).is_none())){return Err("Pitch clip needs saved input key");}
         let duration=bars as u32*16*TICKS_PER_STEP;
-        let rhythm_length=rhythm.length_ticks();if rhythm_length==0||pitch.length_ticks()==0{return Err("Empty source clip");}
-        let mut attacks=BTreeMap::<u32,(u32,u8)>::new();
-        for note in &rhythm.notes {
-            if note.vel==0||note.tick<rhythm.loop_start_ticks()||note.tick>=rhythm.loop_end_ticks(){continue;}
-            // Rotate the source's rhythm within its own loop, not against the destination
-            // bars. Ties, gaps, accents and their existing gate lengths remain authored.
-            let phase=(note.tick-rhythm.loop_start_ticks()+rhythm_rotation as u32*TICKS_PER_STEP)%rhythm_length;
-            let attack=attacks.entry(phase).or_insert((1,note.vel));
-            attack.0=attack.0.max(note.gate);attack.1=attack.1.max(note.vel);
+        let (rhythm_length,mut attacks,rhythm_signature)=if alignment!=2 && rhythm_slot==crate::track::CLIPS_PER_TRACK {
+            let (length,attacks)=self.capture_rhythm(rhythm_track)?;
+            let mut hash=std::collections::hash_map::DefaultHasher::new();
+            (length,&attacks).hash(&mut hash);
+            (length,attacks,hash.finish())
+        } else {
+            let rhythm=if alignment==2 {original_pitch}else{source(rhythm_track,rhythm_slot)?};
+            if !rhythm.trigs.is_empty()||!rhythm.operation_intervals.is_empty()||!rhythm.grid_gates.is_empty(){return Err("Use plain clips; live operations need Weaving");}
+            if rhythm.quant!=0||rhythm.scale_num!=rhythm.scale_den {return Err("Rhythm needs original timing/speed");}
+            let mut attacks=RhythmAttacks::new();
+            for note in &rhythm.notes {
+                if note.vel>0 && note.tick>=rhythm.loop_start_ticks() && note.tick<rhythm.loop_end_ticks() {
+                    merge_attack(&mut attacks,note.tick-rhythm.loop_start_ticks(),note.gate,note.vel);
+                }
+            }
+            (rhythm.length_ticks(),attacks,crate::motif_load::fingerprint(rhythm))
+        };
+        if rhythm_length==0||pitch.length_ticks()==0{return Err("Empty source clip");}
+        if rhythm_rotation!=0 {
+            let shift=rhythm_rotation as u32*TICKS_PER_STEP;
+            attacks=attacks.into_iter().map(|(tick,attack)|((tick+shift)%rhythm_length,attack)).collect();
         }
         if attacks.is_empty()&&alignment!=2{return Err("Rhythm clip has no attacks");}
         let mut clip=Clip::new();clip.length_steps=(bars*16) as u16;
@@ -305,7 +323,7 @@ impl Engine {
             fields[..6].iter().map(usize::to_string).collect::<Vec<_>>().join("_").hash(&mut hash);
         } else { request.hash(&mut hash); }
         drum.hash(&mut hash);
-        crate::motif_load::fingerprint(original_pitch).hash(&mut hash);crate::motif_load::fingerprint(rhythm).hash(&mut hash);
+        crate::motif_load::fingerprint(original_pitch).hash(&mut hash);rhythm_signature.hash(&mut hash);
         Ok(Plan{clip,signature:hash.finish(),drum,lanes:None})
     }
     pub fn fill_preview(&self,request:&str)->String {
@@ -368,6 +386,9 @@ impl Engine {
             Some(baseline)
         };
         let lanes=plan.lanes.as_ref().map(|source|remap_part_lanes(&mut plan.clip,source,&self.tracks[track])).transpose()?;
+        let recent_rhythm = matches!(request_parts.get(5), Some(0 | 1))
+            && request_parts.get(3) == Some(&crate::track::CLIPS_PER_TRACK);
+        if !recent_rhythm { self.capture_clear(); }
         if self.tracks[track].playing_slot==Some(slot){self.flush_track_gates(track,out);}
         if let Some(baseline)=baseline {self.recipe_bases[track].get_or_insert(baseline);}
         self.tracks[track].clips[slot]=plan.clip;

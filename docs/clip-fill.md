@@ -1,5 +1,7 @@
 # Clip Fill — Movy 0.34.1-hbclean.257
 
+Movy hbclean.371 adds **Recent** immediately before C1 on the rhythm-clip knob in Seq and Fit. It takes timing, gate lengths and accents directly from the selected track's Capture history. [Try it with a Comp clip](recent-rhythm-fill.md)
+
 Movy hbclean.270 adds [direct Comp and Bass library sources](fill-library-270.md),
 including saved-style previews, full recipe/automation recall and A/B source
 identity checks. Knob 1 reaches the actor libraries after Track 16; knob 2

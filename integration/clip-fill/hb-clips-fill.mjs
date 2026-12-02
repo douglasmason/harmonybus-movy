@@ -28,6 +28,16 @@ const write=commands.find(([key,value])=>key==='cmd'&&value.includes('clipfill')
 assert(write?.includes('clipfill 3 0 def 1_1_2_0_1_0 abc '),write);
 assert(commands.filter(([key])=>key==='cmd').map(([,value])=>value).join(';').includes('ucommit'),'single Undo edit');
 assert(!commands.some(([,value])=>/\blaunch\b/.test(value)),'filling never launches');assert(seqState.session[3].exist&1);
+// A single left detent from clip 1 selects the chosen track's uncommitted phrase.
+commands.length=0;view.clipsMidi([176,74,127]);
+Date.now=()=>previousNow()+80;fill.fillTick();Date.now=previousNow;
+assert.equal(previewRequests.at(-1),'1_1_2_8_1_0');
+assert(!commands.some(([,value])=>value.includes('clipfill')),'reading recent taps is non-destructive');
+sessionPad(68,68);
+assert(commands.some(([,value])=>value.includes('clipfill 3 0 def 1_1_2_8_1_0 abc ')));
+view.clipsMidi([176,74,1]);
+Date.now=()=>previousNow()+80;fill.fillTick();Date.now=previousNow;
+assert.equal(previewRequests.at(-1),'1_1_2_0_1_0','one right detent returns to clip 1');
 // Shift+K1/K3 independently vary pitch-group order and rhythm phase. The
 // selected donor clips are unchanged, and browsing never writes MIDI or clips.
 commands.length=0;appState.shiftHeld=true;

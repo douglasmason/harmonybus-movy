@@ -29,6 +29,8 @@ def patch_clip_fill(root: Path) -> None:
     path.write_text(source)
     path = core / 'command.rs'
     source = path.read_text().replace('| "pload"', '| "clipfill" | "pload"')
+    # Fill validates its source before editing. A recent rhythm reads the Capture ring itself.
+    source = replace_once(source, 'if clears_capture(verb) {', 'if clears_capture(verb) && verb != "clipfill" {')
     source = replace_once(source, '            let previous_drum_outputs=engine.drum_outputs;', '''            if verb=="filllibrary" {engine.fill_prepare_library(op);continue;}
             let previous_drum_outputs=engine.drum_outputs;''')
     source = replace_once(source,'        "pload" =>', '        "clipfill" => engine.fill_write(op,out),\n        "pload" =>')

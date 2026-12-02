@@ -14,6 +14,66 @@ fn write(engine:&mut Engine,request:&str,out:&mut Vec<OutEvent>)->String {
     apply_batch(engine,&command,out);command
 }
 
+#[test]
+fn recent_rhythm_keeps_tap_timing_velocities_and_gates_while_the_pitch_clip_supplies_chords(){
+    for running in [false,true] {
+        let mut engine=setup();
+        engine.link_enabled=false;
+        engine.set_track_drum(4,true);
+        if running {engine.play();}
+        let mut output=Vec::new();
+        // At 48 kHz and 120 BPM one sequencer tick is 250 frames.
+        engine.advance_block(6000,&mut output);
+        let phase=if running {24} else {0};
+        engine.live_note_on(4,36,73);engine.live_note_on(4,42,111);
+        engine.advance_block(2250,&mut output);engine.live_note_off(4,42);
+        engine.advance_block(1250,&mut output);engine.live_note_off(4,36);
+        engine.live_note_on(7,40,125);engine.live_note_off(7,40);
+        engine.advance_block(10250,&mut output);
+        engine.live_note_on(4,38,82);engine.advance_block(3250,&mut output);engine.live_note_off(4,38);
+        let request="1_3_4_8_2_0";
+        let before=engine.undo_snapshot();
+        let preview=engine.fill_preview(request);
+        let first=format!("{phase},14,60,111;{phase},14,64,111;{},13,67,82",phase+55);
+        assert!(preview.contains(&first),"{preview}");
+        assert_eq!(engine.fill_preview(request),preview);assert_eq!(engine.undo_snapshot(),before);
+        let fit=engine.fill_preview("1_3_4_8_2_1");
+        assert!(fit.contains(&format!("{},13,60,82;{},13,64,82",phase+55,phase+55)),"{fit}");
+        let rotated=engine.fill_preview("1_3_4_8_2_0_0_1");
+        assert!(rotated.contains(&format!("{},14,60,111",phase+24)),"{rotated}");
+        apply_batch(&mut engine,"usnap 91",&mut output);
+        write(&mut engine,request,&mut output);
+        assert!(engine.part_result.starts_with("Filled"),"{}",engine.part_result);
+        apply_batch(&mut engine,"ucommit 91",&mut output);
+        let clip=&engine.tracks[2].clips[5];
+        assert_eq!(clip.notes.len(),6);
+        assert!(clip.notes.iter().all(|note|note.input_key==InputKey::new(2,1)));
+        assert_eq!(clip.notes[2].actions,Some([7;52]));
+        assert_eq!(clip.notes[3].tick,384+phase);
+        assert_eq!(engine.capture_pending(4),3);
+        apply_batch(&mut engine,"uswap 91 92",&mut output);
+        assert_eq!(engine.undo_snapshot(),before);
+    }
+}
+
+#[test]
+fn recent_rhythm_rejects_missing_held_and_stale_material_without_editing_the_destination(){
+    let mut engine=setup();let mut output=Vec::new();
+    let request="1_3_4_8_1_0";
+    assert_eq!(engine.fill_preview(request),"error:No recent taps on this track");
+    engine.live_note_on(4,36,1);
+    assert_eq!(engine.fill_preview(request),"error:Release taps first");
+    engine.live_note_off(4,36);
+    let preview=engine.fill_preview(request);
+    assert!(preview.contains("0,1,60,1;0,1,64,1"));
+    let target=engine.fill_target("2_5");
+    engine.advance_block(12000,&mut output);engine.live_note_on(4,38,100);engine.live_note_off(4,38);
+    let command=format!("clipfill 2 5 {target} {request} {} {} own",preview.split('|').next().unwrap(),Settings::comp().wire());
+    apply_batch(&mut engine,&command,&mut output);
+    assert!(engine.part_result.contains("Source changed"),"{}",engine.part_result);assert_eq!(engine.fill_target("2_5"),target);
+    assert_eq!(engine.capture_pending(4),2);assert!(engine.capture_commit(4));
+}
+
 #[test] fn actor_library_styles_fill_without_a_source_clip_or_transport_changes(){
     for (bank,count) in [(16,crate::part_catalog::NAMES.len()),(17,crate::part_catalog::BASS_NAMES.len())] {
         for choice in 0..count {
