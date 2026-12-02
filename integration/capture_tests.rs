@@ -2,6 +2,39 @@
 mod hb_capture_tests {
     use super::*;
 
+    #[test]
+    fn recent_rhythm_keeps_bar_phase_across_the_capture_tick_wrap() {
+        let mut engine = Engine::new(48000, 12000);
+        engine.play();
+        let first = u64::from(u32::MAX) - 8;
+        engine.master_tick = first;
+        engine.live_note_on(1, 60, 110);
+        engine.master_tick += 20;
+        engine.live_note_off(1, 60);
+
+        let (length, attacks) = engine.capture_rhythm(1).unwrap();
+        let phase = (first % u64::from(TICKS_PER_BAR)) as u32;
+        assert_eq!(length, TICKS_PER_BAR);
+        assert_eq!(attacks.get(&phase), Some(&(20, 110)));
+    }
+
+    #[test]
+    fn recent_rhythm_uses_fractional_tempo_and_refuses_ambiguous_releases() {
+        let mut engine = Engine::new(48000, 12375);
+        engine.live_note_on(1, 60, 100);
+        engine.frame_now += 96000;
+        engine.live_note_off(1, 60);
+        let (length, attacks) = engine.capture_rhythm(1).unwrap();
+        assert_eq!(length, 2 * TICKS_PER_BAR);
+        assert_eq!(attacks.get(&0), Some(&(396, 100)));
+
+        engine.capture_clear();
+        engine.live_note_on(1, 60, 100);
+        engine.live_note_on(1, 60, 70);
+        engine.live_note_off(1, 60);
+        assert_eq!(engine.capture_rhythm(1), Err("Overlapping repeat"));
+    }
+
     fn play_phrase(engine: &mut Engine, running: bool, rendered: bool) {
         if running { engine.play(); }
         let mut output = Vec::new();

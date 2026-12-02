@@ -89,6 +89,8 @@ function refresh():void {
     refreshAt=0;
     const original=sourceIsDrum()||choices[5]===2;
     const values=[...choices.slice(0,5),original?2:choices[5]];
+    // Recent sits one detent before Clip 1. The eight clip slots keep their wire values.
+    if(values[3]===-1)values[3]=8;
     if(choices[5]===4){values[2]=0;values[3]=0;}
     // Keep default six-field requests byte-for-byte compatible.
     request=(original||(!pitchRotation&&!rhythmRotation)?values:[...values,pitchRotation,rhythmRotation]).join('_');
@@ -135,7 +137,8 @@ export function fillMidi(data:number[]):boolean {
     if(knob<6){
         const oldKind=libraryKind(),oldAlignment=choices[5],grain=choices[5]===3;
         const bounds=[17,oldKind?partNamesFor(oldKind).length-1:7,grain?4:15,grain?3:7,16,oldKind?2:4];
-        choices[knob]=Math.max(knob===4&&!oldKind?1:0,Math.min(bounds[knob],choices[knob]+direction));
+        const minimum=knob===4&&!oldKind?1:knob===3&&oldAlignment<2?-1:0;
+        choices[knob]=Math.max(minimum,Math.min(bounds[knob],choices[knob]+direction));
         const kind=libraryKind();
         if(knob===0&&kind!==oldKind){
             choices[1]=0;choices[4]=kind?0:Math.max(1,choices[4]);
@@ -221,7 +224,7 @@ export function renderFill():boolean {
     const memoryLabels=` A${memoryLabel(0)} B${memoryLabel(1)}`;
     line(1,kind?`FILL ${kind==='comp'?'COMP':'BASS'} LIB`+memoryLabels:drum?'FILL DRUM'+memoryLabels:grain?`GRAIN H1:${pitchRotation} H2:${rhythmRotation}`+memoryLabels:recordedXY?`BAKE HEAD XY`+memoryLabels:`FILL P${pitchRotation} R${rhythmRotation}`+memoryLabels);
     line(12,kind?'1 Actor / 2 '+partNamesFor(kind)[choices[1]]:`1/2 ${recordedXY?'Take':'Pitch'} T${choices[0]+1} C${choices[1]+1}`);
-    line(22,kind?'3/4 Rhythm: saved style':drum||choices[5]===2?'3/4 Rhythm: original':recordedXY?'3/4 Saved pitch/rhythm':grain?`3 ${grainRates[choices[2]]}  4 ${grainHeads[choices[3]]}`:`3/4 Rhythm T${choices[2]+1} C${choices[3]+1}`);
+    line(22,kind?'3/4 Rhythm: saved style':drum||choices[5]===2?'3/4 Rhythm: original':recordedXY?'3/4 Saved pitch/rhythm':grain?`3 ${grainRates[choices[2]]}  4 ${grainHeads[choices[3]]}`:`3/4 Rhythm T${choices[2]+1} ${choices[3]<0?'Recent':'C'+(choices[3]+1)}`);
     line(32,kind?(choices[4]===0?'5 Style length / 6 Original':`5 ${choices[4]} bars / 6 Original`):drum?`5 ${choices[4]} bars 6 Lane view`:`5 ${choices[4]} bars  6 ${['Sequence','Fit pitch','Original','Event heads','Recorded XY'][choices[5]]}`);
     if(peekUntil&&preview&&!preview.startsWith('error:')){
         const [signature,duration,count,encoded]=preview.split('|');

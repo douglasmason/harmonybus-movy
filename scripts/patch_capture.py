@@ -57,5 +57,7 @@ def patch_capture(root: Path) -> None:
     tests: Path = Path(__file__).resolve().parent.parent / "integration/capture_tests.rs"
     motif_reader: Path = tests.with_name("capture_motif.rs")
     (core / motif_reader.name).write_text(motif_reader.read_text())
-    source += '\ninclude!("capture_motif.rs");\n' + tests.read_text()
+    rhythm_reader: Path = tests.with_name("capture_rhythm.rs")
+    (core / rhythm_reader.name).write_text(rhythm_reader.read_text())
+    source += '\ninclude!("capture_motif.rs");\ninclude!("capture_rhythm.rs");\n' + tests.read_text()
     path.write_text(source)
