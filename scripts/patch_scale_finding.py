@@ -43,7 +43,7 @@ def patch_scale_finding(root: Path) -> None:
     path = root / 'src/seq/router-buttons.ts'
     source = path.read_text()
     source = replace_once(source, 'if(next!==7){\n        releaseAllLive();captureClear();',
-                          'if(next!==7){\n        releaseAllLive();\n        if(next!==8&&next!==2&&!returningFromFinder&&!returningFromMotif)captureClear();')
+                          'if(next!==7){\n        releaseAllLive();\n        if(!seqState.sessionMode&&next!==8&&next!==2&&!returningFromFinder&&!returningFromMotif)captureClear();')
     source = "import { scaleFindingEnabled, setScaleFindingEnabled } from './scale-finding.js';\n" + source
     source = replace_once(source, 'return seqState.sessionMode ? 0 : settingsOpen() ? 7 :',
                           'return seqState.sessionMode ? 0 : scaleFindingEnabled() ? 8 : settingsOpen() ? 7 :')

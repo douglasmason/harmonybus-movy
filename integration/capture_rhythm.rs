@@ -1,9 +1,10 @@
 impl Engine {
     /// Read completed taps on demand. Transport edges already separate the ring's two clocks.
-    pub(crate) fn capture_rhythm(
-        &self,
+    fn visit_capture_notes<'a>(
+        &'a self,
         track: usize,
-    ) -> Result<(u32, crate::clip_fill::RhythmAttacks), &'static str> {
+        mut visit: impl FnMut(usize, &'a CapEvent, u32, u32),
+    ) -> Result<u32, &'static str> {
         if track >= NUM_TRACKS {
             return Err("Invalid rhythm track");
         }
@@ -22,9 +23,8 @@ impl Engine {
         };
         let frame_denominator = u128::from(self.clock.sample_rate().max(1)) * 6000;
         let mut held = [None; 128];
-        let mut attacks = crate::clip_fill::RhythmAttacks::new();
         let mut end = 0;
-        for event in events {
+        for (order, event) in events.enumerate() {
             let offset = if self.playing {
                 first_phase.checked_add(event.abs_tick.wrapping_sub(first_tick))
             } else {
@@ -34,24 +34,68 @@ impl Engine {
             }.ok_or("Recent rhythm too long")?;
             let voice = held.get_mut(usize::from(event.pitch)).ok_or("Invalid input note")?;
             if event.on {
-                if voice.replace((offset, event.vel)).is_some() {
+                if voice.replace((order, event, offset)).is_some() {
                     return Err("Overlapping repeat");
                 }
-            } else if let Some((onset, velocity)) = voice.take() {
+            } else if let Some((order, attack, onset)) = voice.take() {
                 let gate = offset.saturating_sub(onset).max(1);
                 end = end.max(onset.checked_add(gate).ok_or("Recent rhythm too long")?);
-                crate::clip_fill::merge_attack(&mut attacks, onset, gate, velocity);
+                visit(order, attack, onset, gate);
             }
         }
         if held.iter().any(Option::is_some) {
             return Err("Release taps first");
         }
-        if attacks.is_empty() {
+        if end == 0 {
             return Err("No recent taps on this track");
         }
         if end > u32::from(MAX_STEPS) * TICKS_PER_STEP {
             return Err("Recent rhythm too long");
         }
-        Ok((end.div_ceil(TICKS_PER_BAR) * TICKS_PER_BAR, attacks))
+        Ok(end.div_ceil(TICKS_PER_BAR) * TICKS_PER_BAR)
+    }
+
+    pub(crate) fn capture_rhythm(
+        &self, track: usize,
+    ) -> Result<(u32, crate::clip_fill::RhythmAttacks), &'static str> {
+        let mut attacks = crate::clip_fill::RhythmAttacks::new();
+        let length = self.visit_capture_notes(track, |_, event, onset, gate| {
+            crate::clip_fill::merge_attack(&mut attacks, onset, gate, event.vel);
+        })?;
+        Ok((length, attacks))
+    }
+
+    pub(crate) fn capture_pitch_clip(&self, track: usize) -> Result<Clip, &'static str> {
+        if self.track_is_drum(track) {
+            return Err("Choose a melodic pitch track");
+        }
+        let mut completed = Vec::new();
+        let length = self.visit_capture_notes(track, |order, event, onset, gate| {
+            completed.push((order, event, onset, gate));
+        })?;
+        if completed.len() > crate::clip::MAX_NOTES {
+            return Err("Clip note capacity exceeded");
+        }
+        // Preserve the attack order within chords even when fingers release in reverse.
+        completed.sort_unstable_by_key(|&(order, _, _, _)| order);
+        let mut clip = Clip::new();
+        clip.length_steps = (length / TICKS_PER_STEP) as u16;
+        for (_, event, onset, gate) in completed {
+            if event.rendered {
+                return Err("Use Capture for rendered notes");
+            }
+            if event.input_key.is_none()
+                && !event.actions.as_ref().is_some_and(crate::recorded_actions::chord_selection) {
+                return Err("Recent pitch needs saved input key");
+            }
+            let step = (onset / TICKS_PER_STEP) as u16;
+            clip.add_note_raw(step, onset, gate, event.pitch, event.vel);
+            let note = clip.notes.last_mut().ok_or("Empty pitch source")?;
+            note.actions = event.actions;
+            // Capture holds the concert input pitch. This transient clip has zero
+            // transpose, so its per-note scale coordinates must use that basis too.
+            note.input_key = event.input_key.map(|mut key| { key.transpose = 0; key });
+        }
+        Ok(clip)
     }
 }

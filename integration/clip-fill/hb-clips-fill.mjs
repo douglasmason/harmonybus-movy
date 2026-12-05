@@ -38,6 +38,22 @@ assert(commands.some(([,value])=>value.includes('clipfill 3 0 def 1_1_2_8_1_0 ab
 view.clipsMidi([176,74,1]);
 Date.now=()=>previousNow()+80;fill.fillTick();Date.now=previousNow;
 assert.equal(previewRequests.at(-1),'1_1_2_0_1_0','one right detent returns to clip 1');
+// K2 also reaches Recent from C1. K3/K4 remain independent rhythm controls.
+commands.length=0;
+view.clipsMidi([176,72,127]);view.clipsMidi([176,72,127]);
+Date.now=()=>previousNow()+80;fill.fillTick();Date.now=previousNow;
+assert.equal(previewRequests.at(-1),'1_8_2_0_1_0');
+for(let turn=0;turn<3;turn++)view.clipsMidi([176,76,1]);
+Date.now=()=>previousNow()+80;fill.fillTick();Date.now=previousNow;
+assert.equal(previewRequests.at(-1),'1_8_1_1_1_3','Event Heads can read the uncommitted pitches');
+view.clipsMidi([176,76,1]); // Bake needs a saved actor clip.
+assert(!commands.some(([,value])=>value.includes('clipfill')));
+sessionPad(68,68);
+assert(commands.some(([,value])=>value.includes('clipfill 3 0 def 1_8_1_1_1_3 abc ')));
+for(let turn=0;turn<3;turn++)view.clipsMidi([176,76,127]);
+view.clipsMidi([176,72,1]);view.clipsMidi([176,72,1]);
+Date.now=()=>previousNow()+80;fill.fillTick();Date.now=previousNow;
+assert.equal(previewRequests.at(-1),'1_1_2_0_1_0');
 // Shift+K1/K3 independently vary pitch-group order and rhythm phase. The
 // selected donor clips are unchanged, and browsing never writes MIDI or clips.
 commands.length=0;appState.shiftHeld=true;

@@ -1,5 +1,7 @@
 # Play a Comp clip with the rhythm you just tapped
 
+Use **hbclean.372 or later** for the pad-to-Clips workflow below. In .371, opening Clips from a play view cleared the phrase. In .372 you can open Fill and return to playing on the same track with the take still available.
+
 Movy hbclean.371 adds **Recent** to the rhythm selector in **Clips → Fill**. A melodic pitch clip supplies its notes, chord groups and saved harmonic input. The taps supply their onset times, accents and gate lengths. A filled Comp clip can then follow a new conductor chord.
 
 1. Have a Comp pitch clip ready. The **Quarters** library style is an easy one to hear. Play two short taps and a longer accent on a melodic or drum track, then release them. Keep the same track and transport state while opening Fill so Capture still holds the phrase.
