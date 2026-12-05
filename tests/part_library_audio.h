@@ -220,6 +220,19 @@ static void test_part_library(void){
     check_recent_comp_playback();
     puts("Recent rhythm: two live taps drive Comp through C and D major with paired releases and reusable Capture");
 
+    /* Compose directly from the catalog with no loaded pitch clip. */
+    set("state","movy1\nbpm 12000\nlink 0\ntk 2 0 0\ncl 2 0 16 0 \n");render(2);
+    set("ch2:midi_fx1:render_channel","3");
+    set("cmd","mute 2 0;non 3 41 111");render(16);set("cmd","nof 3 41");render(74);
+    set("cmd","non 3 43 59");render(28);set("cmd","nof 3 43");render(2);
+    assert(api->get_param(instance,"capture_motif_3",recent_before,sizeof(recent_before))>0);
+    assert(strstr(recent_before,"296f") && strstr(recent_before,"2b3b"));
+    fill_part_track(2,"16_1_3_8_1_0");
+    assert(api->get_param(instance,"capture_motif_3",recent_after,sizeof(recent_after))>0);
+    assert(!strcmp(recent_before,recent_after));
+    check_recent_comp_playback();
+    puts("Comp library: recent taps articulate C and D triads directly from Quarters with balanced releases");
+
     /* Retrospective pitch reaches the same grain renderer from the controller
        input adapter, even when the source track has no clip. */
     set("state","movy1\nbpm 12000\nlink 0\ntk 2 0 0\ncl 2 0 16 0 \n");

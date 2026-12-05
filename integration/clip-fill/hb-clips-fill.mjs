@@ -182,6 +182,18 @@ settle();assert.equal(previewRequests.at(-1),'16_0_2_0_0_2','Comp library defaul
 assert(!commands.some(([,value])=>value.includes('clipfill')||value.includes('pload')),'browsing never loads a temporary source clip');
 fill.fillCell(2,6);
 assert(commands.some(([,value])=>value.includes('clipfill 2 6 def 16_0_2_0_0_2 abc ')));
+turn(5,-1);turn(3,-1);turn(2);settle();
+assert.equal(previewRequests.at(-1),'16_0_3_8_1_1','Fit can read recent taps directly');
+turn(4);turn(1);turn(5,-1);settle();
+assert.equal(previewRequests.at(-1),'16_1_3_8_2_0','browsing styles keeps the groove and length');
+turn(0);turn(1);settle();
+assert.equal(previewRequests.at(-1),'17_1_3_8_2_0','the bass library can share the same groove');
+appState.shiftHeld=true;turn(0);turn(2);appState.shiftHeld=false;settle();
+assert.equal(previewRequests.at(-1),'17_1_3_8_2_0_1_1');
+commands.length=0;fill.fillCell(2,6);
+assert(commands.some(([,value])=>value.includes('clipfill 2 6 def 17_1_3_8_2_0_1_1 abc ')));
+turn(0,-1);turn(3);turn(2,-1);turn(5);turn(5);settle();
+assert.equal(previewRequests.at(-1),'16_0_2_0_0_2','Original recovers the authored length');
 turn(1);turn(4);turn(4);settle();
 assert.equal(previewRequests.at(-1),'16_1_2_0_2_2');
 appState.shiftHeld=true;turn(4);appState.shiftHeld=false;

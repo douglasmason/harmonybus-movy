@@ -21,7 +21,8 @@ saved loop window, timing/speed, conditions, note operations and grid holds.
 Ordinary note/automation patterns can repeat to a chosen length. Styles with
 conditional or live timing, quantization or speed changes require Style length
 when resizing would change their meaning. No fields are silently discarded to
-make a style fit. Library rhythm replacement and rotations remain future work.
+make a style fit. As of hbclean.373, [Sequence and Fit](library-rhythm-fill.md)
+also accept an external groove and independent pitch and rhythm rotations.
 
 Both stock and user styles have a native source-note preview showing timing,
 register, gates and accent strength. It is a source preview, not an audible
