@@ -213,7 +213,39 @@ fn recent_pitch_refuses_unsafe_inputs_and_rechecks_the_take_on_write() {
             let attacks=engine.tracks[2].clips[5].notes.iter().map(|note|(note.step,note.pitch)).collect::<Vec<_>>();
             assert_eq!(attacks,expected_attacks);
             assert_eq!(engine.tracks[2].clips[5].length_steps,48);
-            assert!(engine.fill_preview(&format!("{bank}_{choice}_1_0_1_0")).contains("original rhythm"));
+            assert!(engine.fill_preview(&format!("{bank}_{choice}_99_99_1_0")).starts_with("error:"));
+        }
+    }
+}
+
+#[test]
+fn every_library_style_borrows_rhythm_like_its_loaded_clip() {
+    for (bank,count) in [(16,crate::part_catalog::NAMES.len()),(17,crate::part_catalog::BASS_NAMES.len())] {
+        for choice in 0..count {
+            let mut engine=setup();
+            let mut output=Vec::new();
+            let before=engine.undo_snapshot();
+            for alignment in [0,1] {
+                let suffix=format!("4_2_2_{alignment}_1_3");
+                let request=format!("{bank}_{choice}_{suffix}");
+                let preview=engine.fill_preview(&request);
+                assert!(!preview.starts_with("error:"),"{request}: {preview}");
+                assert_eq!(engine.undo_snapshot(),before);
+                apply_batch(&mut engine,"usnap 111",&mut output);
+                write(&mut engine,&request,&mut output);
+                let direct=engine.tracks[2].clips[5].clone();
+                assert!(engine.part_result.starts_with("Filled"));
+                assert!(direct.notes.iter().all(|note|note.vel==100&&note.gate==48.min(768-note.tick)));
+                apply_batch(&mut engine,"ucommit 111;uswap 111 112",&mut output);
+                assert_eq!(engine.undo_snapshot(),before);
+                let mut loaded=setup();
+                loaded.tracks[1].clips[0]=if bank==16{crate::part_catalog::comp(choice)}else{crate::part_catalog::bass(choice)}.unwrap();
+                write(&mut loaded,&format!("1_0_{suffix}"),&mut output);
+                let reference=&loaded.tracks[2].clips[5];
+                assert_eq!(direct.notes,reference.notes,"bank {bank}, style {choice}, alignment {alignment}");
+                assert_eq!(direct.recipe,reference.recipe);
+                assert_eq!(direct.input_key,reference.input_key);
+            }
         }
     }
 }
@@ -232,6 +264,42 @@ fn stage_saved_fill(engine:&mut Engine,payload:&str,output:&mut Vec<OutEvent>)->
     let choice=crate::part_catalog::NAMES.len();
     apply_batch(engine,&format!("filllibrary 16 {choice} {payload}"),output);choice
 }
+#[test]
+fn saved_style_uses_tap_gates_and_checks_both_donors_before_writing() {
+    let mut engine=setup();
+    let mut output=Vec::new();
+    engine.tracks[1].active_clip=0;
+    engine.tracks[1].clips[0]=crate::part_catalog::comp(11).unwrap();
+    engine.tracks[1].clips[0].recipe.as_mut().unwrap().gate=55;
+    engine.tracks[1].clips[0].transpose=-5;
+    let payload=engine.part_export(1);
+    let choice=stage_saved_fill(&mut engine,&payload,&mut output);
+    let request=format!("16_{choice}_3_8_1_0");
+    engine.live_note_on(3,42,110);engine.advance_block(2500,&mut output);engine.live_note_off(3,42);
+    let target=engine.fill_target("2_5");
+    let reviewed=|engine:&Engine| {
+        let preview=engine.fill_preview(&request);
+        assert!(!preview.starts_with("error:"),"{preview}");
+        format!("clipfill 2 5 {target} {request} {} {} own",preview.split('|').next().unwrap(),Settings::comp().wire())
+    };
+    let command=reviewed(&engine);
+    engine.advance_block(10000,&mut output);
+    engine.live_note_on(3,45,72);engine.advance_block(3750,&mut output);engine.live_note_off(3,45);
+    apply_batch(&mut engine,&command,&mut output);
+    assert!(engine.part_result.contains("Source changed"));assert_eq!(engine.fill_target("2_5"),target);
+    let command=reviewed(&engine);
+    engine.tracks[1].clips[0].transpose=-7;
+    let replacement=engine.part_export(1);
+    stage_saved_fill(&mut engine,&replacement,&mut output);
+    apply_batch(&mut engine,&command,&mut output);
+    assert!(engine.part_result.contains("Source changed"));assert_eq!(engine.fill_target("2_5"),target);
+    write(&mut engine,&request,&mut output);
+    let result=&engine.tracks[2].clips[5];
+    assert_eq!(result.transpose,-7);assert_eq!(result.recipe.as_ref().unwrap().gate,100);
+    assert!(result.notes.iter().any(|note|(note.tick,note.gate,note.vel)==(0,10,110)));
+    assert!(result.notes.iter().any(|note|(note.tick,note.gate,note.vel)==(50,15,72)));
+    assert_eq!(engine.capture_pending(3),2);
+}
 #[test] fn saved_library_fill_preserves_expression_defaults_and_named_automation(){
     let mut engine=Engine::new(48000,12000);let mut output=Vec::new();let payload=saved_fill_style(&mut engine);
     engine.auto_label(2,4,"synth:cutoff");engine.tracks[2].lane_base[4]=100;
@@ -239,6 +307,7 @@ fn stage_saved_fill(engine:&mut Engine,payload:&str,output:&mut Vec<OutEvent>)->
     let before=engine.undo_snapshot();engine.dirty=false;
     let choice=stage_saved_fill(&mut engine,&payload,&mut output);
     assert!(output.is_empty());assert!(!engine.dirty);assert_eq!(engine.undo_snapshot(),before);
+    assert!(engine.fill_preview(&format!("16_{choice}_4_2_1_1")).contains("Use Original"));
     let request=format!("16_{choice}_99_99_0_2");
     apply_batch(&mut engine,"usnap 103",&mut output);write(&mut engine,&request,&mut output);
     apply_batch(&mut engine,"ucommit 103",&mut output);

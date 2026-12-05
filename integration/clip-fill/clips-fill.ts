@@ -125,7 +125,7 @@ export function fillMidi(data:number[]):boolean {
     }
     if(sourceIsDrum()&&(knob===2||knob===3))return true;
     if(choices[5]===4&&(knob===2||knob===3)){seqToast('Recorded XY uses the saved Source Weaving route');return true;}
-    if(libraryKind()&&(knob===2||knob===3||knob===5)){seqToast('Style keeps original rhythm');return true;}
+    if(libraryKind()&&choices[5]===2&&(knob===2||knob===3)){seqToast('Choose Sequence or Fit with K6');return true;}
     if(sourceIsDrum()&&knob===5){lanePage=Math.max(0,Math.min(Math.ceil(previewLanes().length/4)-1,lanePage+direction));peekUntil=Date.now()+1800;appState.dirty=true;return true;}
     if(knob<2)lanePage=0;
     if(appState.shiftHeld&&(knob===0||knob===2)){
@@ -141,16 +141,20 @@ export function fillMidi(data:number[]):boolean {
         const bounds=[17,oldKind?partNamesFor(oldKind).length-1:7,grain?4:15,grain?3:7,16,oldKind?2:4];
         const recentPitch=knob===1&&!oldKind&&!sourceIsDrum()&&oldAlignment!==4;
         const recentRhythm=knob===3&&oldAlignment<2;
-        const minimum=knob===4&&!oldKind?1:(recentPitch||recentRhythm)?-1:0;
+        const minimum=knob===4&&!(oldKind&&oldAlignment===2)?1:(recentPitch||recentRhythm)?-1:0;
         choices[knob]=Math.max(minimum,Math.min(bounds[knob],choices[knob]+direction));
         if(knob===0&&sourceIsDrum()&&choices[1]<0)choices[1]=0;
         const kind=libraryKind();
         if(knob===0&&kind!==oldKind){
-            choices[1]=0;choices[4]=kind?0:Math.max(1,choices[4]);
-            if(kind){choices[5]=2;pitchRotation=0;rhythmRotation=0;}
+            choices[1]=0;
+            if(kind&&!(oldKind&&oldAlignment<2)){
+                if(oldAlignment>=3)[choices[2],choices[3]]=[...savedRhythm];
+                choices[4]=0;choices[5]=2;pitchRotation=0;rhythmRotation=0;
+            }else choices[4]=Math.max(1,choices[4]);
         }
-        if(knob===1&&kind)choices[4]=0;
+        if(knob===1&&kind&&choices[5]===2)choices[4]=0;
         if(knob===5&&choices[5]!==oldAlignment){
+            if(kind)choices[4]=choices[5]===2?0:Math.max(1,choices[4]);
             if(choices[5]===3){
                 if(oldAlignment!==4)savedRhythm=[choices[2],choices[3]];
                 // Sparse Event Heads default to 1/8 with forward+reverse.
@@ -229,8 +233,8 @@ export function renderFill():boolean {
     const memoryLabels=` A${memoryLabel(0)} B${memoryLabel(1)}`;
     line(1,kind?`FILL ${kind==='comp'?'COMP':'BASS'} LIB`+memoryLabels:drum?'FILL DRUM'+memoryLabels:grain?`GRAIN H1:${pitchRotation} H2:${rhythmRotation}`+memoryLabels:recordedXY?`BAKE HEAD XY`+memoryLabels:`FILL P${pitchRotation} R${rhythmRotation}`+memoryLabels);
     line(12,kind?'1 Actor / 2 '+partNamesFor(kind)[choices[1]]:`1/2 ${recordedXY?'Take':'Pitch'} T${choices[0]+1} ${choices[1]<0?'Recent':'C'+(choices[1]+1)}`);
-    line(22,kind?'3/4 Rhythm: saved style':drum||choices[5]===2?'3/4 Rhythm: original':recordedXY?'3/4 Saved pitch/rhythm':grain?`3 ${grainRates[choices[2]]}  4 ${grainHeads[choices[3]]}`:`3/4 Rhythm T${choices[2]+1} ${choices[3]<0?'Recent':'C'+(choices[3]+1)}`);
-    line(32,kind?(choices[4]===0?'5 Style length / 6 Original':`5 ${choices[4]} bars / 6 Original`):drum?`5 ${choices[4]} bars 6 Lane view`:`5 ${choices[4]} bars  6 ${['Sequence','Fit pitch','Original','Event heads','Recorded XY'][choices[5]]}`);
+    line(22,kind&&choices[5]===2?'3/4 Rhythm: saved style':drum||choices[5]===2?'3/4 Rhythm: original':recordedXY?'3/4 Saved pitch/rhythm':grain?`3 ${grainRates[choices[2]]}  4 ${grainHeads[choices[3]]}`:`3/4 Rhythm T${choices[2]+1} ${choices[3]<0?'Recent':'C'+(choices[3]+1)}`);
+    line(32,kind&&choices[4]===0?'5 Style length / 6 Original':drum?`5 ${choices[4]} bars 6 Lane view`:`5 ${choices[4]} bars  6 ${['Sequence','Fit pitch','Original','Event heads','Recorded XY'][choices[5]]}`);
     if(peekUntil&&preview&&!preview.startsWith('error:')){
         const [signature,duration,count,encoded]=preview.split('|');
         const notes=(encoded??'').split(';').filter(Boolean).map(note=>note.split(',').map(Number));

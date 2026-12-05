@@ -73,17 +73,14 @@ impl Engine {
             Ok(FillLibrarySource{bank,choice,part:prepare_part("user",fields[3])?})
         })();
     }
-    fn fill_style_plan(&self,request:&str,fields:&[usize])->Result<Plan,&'static str> {
-        let bank=fields[0];let choice=fields[1];let bars=fields[4];
-        if fields[5]!=2||fields.get(6).copied().unwrap_or(0)!=0||fields.get(7).copied().unwrap_or(0)!=0 {
-            return Err("Library styles keep original rhythm");
-        }
+    fn fill_style_part(&self,bank:usize,choice:usize)->Result<PreparedPart,&'static str> {
         let (kind,count)=match bank {16=>("stock",crate::part_catalog::NAMES.len()),17=>("bass",crate::part_catalog::BASS_NAMES.len()),_=>return Err("Invalid library")};
-        let part=if choice<count {prepare_part(kind,&choice.to_string())?} else {
-            let saved=self.fill_library.as_ref().map_err(|error|*error)?;
-            if saved.bank!=bank||saved.choice!=choice{return Err("Saved style changed - preview again");}
-            saved.part.clone()
-        };
+        if choice<count {return prepare_part(kind,&choice.to_string());}
+        let saved=self.fill_library.as_ref().map_err(|error|*error)?;
+        if saved.bank!=bank||saved.choice!=choice{return Err("Saved style changed - preview again");}
+        Ok(saved.part.clone())
+    }
+    fn fill_style_plan(part:PreparedPart,request:&str,bars:usize)->Result<Plan,&'static str> {
         let clip=repeat_style(&part.clip,bars)?;
         let mut hash=std::collections::hash_map::DefaultHasher::new();
         request.hash(&mut hash);crate::motif_load::fingerprint(&part.clip).hash(&mut hash);
@@ -213,15 +210,27 @@ impl Engine {
         if bars>16||alignment>4||pitch_rotation>15||rhythm_rotation>15 {
             return Err("Invalid length, alignment or rotation");
         }
-        if alignment==4 {return self.fill_head_motion_plan(request,&fields);}
-        if matches!(pitch_track,16|17){return self.fill_style_plan(request,&fields);}
-        if bars==0{return Err("Invalid length");}
         if alignment==2&&(pitch_rotation!=0||rhythm_rotation!=0) {
             return Err("Original phrases keep their authored pitch and rhythm");
         }
+        let library=if matches!(pitch_track,16|17) {
+            if alignment>2{return Err("Choose Sequence, Fit or Original for a style");}
+            let part=self.fill_style_part(pitch_track,pitch_slot)?;
+            if alignment==2{return Self::fill_style_plan(part,request,bars);}
+            let clip=&part.clip;
+            if clip.generator.is_some()||!clip.locks.is_empty()||!clip.trigs.is_empty()
+                ||!clip.grid_gates.is_empty()||!clip.operation_intervals.is_empty()||!clip.shared_events.is_empty()
+                ||clip.cloud_field||!clip.cloud_points.is_empty()||clip.quant!=0||clip.scale_num!=clip.scale_den
+                ||clip.notes.iter().any(|note|!note.pressure.is_empty()) {
+                return Err("Use Original for this style's saved timing or expression");
+            }
+            Some(part)
+        } else {None};
+        if alignment==4 {return self.fill_head_motion_plan(request,&fields);}
+        if bars==0{return Err("Invalid length");}
         let source=|track:usize,slot:usize| self.tracks.get(track).and_then(|track|track.clips.get(slot)).ok_or("Invalid clip");
         let recent_pitch;
-        let original_pitch=if pitch_slot==crate::track::CLIPS_PER_TRACK {
+        let original_pitch=if let Some(part)=&library {&part.clip} else if pitch_slot==crate::track::CLIPS_PER_TRACK {
             recent_pitch=self.capture_pitch_clip(pitch_track)?;
             &recent_pitch
         } else {source(pitch_track,pitch_slot)?};
@@ -244,7 +253,7 @@ impl Engine {
             crate::motif_load::fingerprint(original_pitch).hash(&mut hash);
             return Ok(Plan{clip,signature:hash.finish(),drum:false,lanes:None});
         }
-        let drum=self.track_is_drum(pitch_track);
+        let drum=library.is_none()&&self.track_is_drum(pitch_track);
         if drum&&alignment!=2{return Err("Drum grooves need Original mode");}
         if drum&&(!original_pitch.locks.is_empty()||original_pitch.notes.iter().any(|note|note.actions.as_ref().is_some_and(|actions|actions.iter().any(|word|*word!=0)))){return Err("Use drum clips without automation or operations");}
         // These are authored notes, not a capture of stochastic/live operations.
@@ -327,6 +336,7 @@ impl Engine {
             fields[..6].iter().map(usize::to_string).collect::<Vec<_>>().join("_").hash(&mut hash);
         } else { request.hash(&mut hash); }
         drum.hash(&mut hash);
+        if let Some(part)=&library {format!("{:?}",part.lanes).hash(&mut hash);}
         crate::motif_load::fingerprint(original_pitch).hash(&mut hash);rhythm_signature.hash(&mut hash);
         Ok(Plan{clip,signature:hash.finish(),drum,lanes:None})
     }

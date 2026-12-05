@@ -81,6 +81,19 @@ test('direct play-mode choices retain device Back history, playback and saved pe
   assert.equal(service.read('capture_motif_1'),motifSource,'filling preserves the original take');
   assert.match(service.read('fill_preview_2_7_1_8_1_0'),/^[0-9a-f]+\|384\|/,
    'the same performance can still supply the rhythm for the newly filled clip');
+  const libraryTarget=service.read('fill_target_2_6');
+  for(let turn=1;turn<16;turn++)await midi([176,71,1]); // Comp Library
+  await midi([176,72,1]); // Quarters
+  await midi([176,76,127]);await midi([176,76,127]); // Original -> Fit -> Sequence
+  await midi([176,73,127]);await midi([176,74,127]); // T2, Recent
+  await wait(180);
+  const libraryPreview=service.read('fill_preview_16_1_1_8_1_0');
+  assert.match(libraryPreview,/^[0-9a-f]+\|384\|/);
+  assert.equal(service.read('fill_target_2_6'),libraryTarget);
+  await midi([144,82,100]);await midi([128,82,0]);
+  assert.match(service.read('part_result'),/^Filled/);
+  assert.notEqual(service.read('fill_target_2_6'),libraryTarget);
+  assert.equal(service.read('capture_motif_1'),motifSource,'the library fill leaves the original Capture available');
   await cc(51);await choose(1);
   await cc(52);
   assert.equal(Number(service.read('motif_clip_info_1').split(',')[4]),3);

@@ -1,9 +1,9 @@
 {
-  "version": "0.34.1-hbclean.372",
-  "previous_version": "0.34.1-hbclean.371",
+  "version": "0.34.1-hbclean.373",
+  "previous_version": "0.34.1-hbclean.372",
   "workflow": "chord-play.yml",
-  "title": "Movy 0.34.1-hbclean.372 \u2014 play an improvised phrase through Event Heads",
-  "notes": "docs/recent-pitch-fill.md",
+  "title": "Movy 0.34.1-hbclean.373 \u2014 play Comp and Bass styles with your own rhythm",
+  "notes": "docs/library-rhythm-fill.md",
   "assets": [
     "harmonybus-movy-module.tar.gz",
     "SHA256SUMS",
