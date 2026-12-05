@@ -220,7 +220,11 @@ impl Engine {
             return Err("Original phrases keep their authored pitch and rhythm");
         }
         let source=|track:usize,slot:usize| self.tracks.get(track).and_then(|track|track.clips.get(slot)).ok_or("Invalid clip");
-        let original_pitch=source(pitch_track,pitch_slot)?;
+        let recent_pitch;
+        let original_pitch=if pitch_slot==crate::track::CLIPS_PER_TRACK {
+            recent_pitch=self.capture_pitch_clip(pitch_track)?;
+            &recent_pitch
+        } else {source(pitch_track,pitch_slot)?};
         if alignment==3 {
             // Event-indexed MIDI grains re-articulate sparse source notes:
             // fields 2/3 are musical spacing + secondary-head direction,
@@ -388,7 +392,9 @@ impl Engine {
         let lanes=plan.lanes.as_ref().map(|source|remap_part_lanes(&mut plan.clip,source,&self.tracks[track])).transpose()?;
         let recent_rhythm = matches!(request_parts.get(5), Some(0 | 1))
             && request_parts.get(3) == Some(&crate::track::CLIPS_PER_TRACK);
-        if !recent_rhythm { self.capture_clear(); }
+        let recent_pitch = request_parts[0] < self.tracks.len()
+            && request_parts[1] == crate::track::CLIPS_PER_TRACK;
+        if !recent_rhythm && !recent_pitch { self.capture_clear(); }
         if self.tracks[track].playing_slot==Some(slot){self.flush_track_gates(track,out);}
         if let Some(baseline)=baseline {self.recipe_bases[track].get_or_insert(baseline);}
         self.tracks[track].clips[slot]=plan.clip;

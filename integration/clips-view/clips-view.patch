@@ -346,7 +346,7 @@ index 8f2b87d1..6adffb06 100644
          clipsPanel=mode===1||mode===2?beginTrackSwitch().modulePanel:null;
          if(paramPageActive())appState.currentView=closeParamPage();
 -        releaseAllLive();captureClear();seqState.sessionMode=true;inputViewHistory.length=0;
-+        releaseAllLive();captureClear();seqState.sessionMode=true;enterClips();inputViewHistory.length=0;
++        releaseAllLive();seqState.sessionMode=true;enterClips();inputViewHistory.length=0;
          seqToast('Clips');return;
      }
      if(next!==7){

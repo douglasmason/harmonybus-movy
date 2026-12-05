@@ -42,6 +42,8 @@ test('direct play-mode choices retain device Back history, playback and saved pe
   await choose(1);await cc(50);await midi([176,14,1]);await cc(3);await until(()=>frame.mode===2);
   assert.deepEqual(errors,[],'device and dropdown mode selection share one state');
   // A follower phrase survives a Finder round trip and still commits via ordinary Capture.
+  await send({type:'set_param',key:'ch2:midi_fx1:travel_map',value:'Relative'});
+  assert.equal(service.read('ch2:midi_fx1:travel_map'),'Relative');
   await choose(1);await cc(42);await until(()=>frame.track===1);
   for(const pad of [68,70,72]){
    await midi([144,pad,100]);await midi([128,pad,0]);
@@ -62,6 +64,24 @@ test('direct play-mode choices retain device Back history, playback and saved pe
   assert.equal(service.read('capture_motif_1'),motifSource,'entering Motif Play keeps the original ordered phrase');
   await cc(51);await until(()=>frame.mode===1);
   assert.equal(service.read('capture_motif_1'),motifSource,'Back keeps the ordinary Capture source');
+  // Reuse the same physical-pad phrase as an Event Heads pitch donor.
+  await choose(0);
+  assert.equal(service.read('capture_motif_1'),motifSource);
+  const donorPreview=service.read('fill_preview_1_8_1_1_1_3');
+  assert.match(donorPreview,/^[0-9a-f]+\|384\|/);
+  const targetBefore=service.read('fill_target_2_7');
+  await midi([176,14,1]);await midi([176,75,1]); // Clips Setup, Fill
+  await midi([176,72,127]); // K2 one click left from C1
+  for(let turn=0;turn<3;turn++)await midi([176,76,1]); // Sequence to Event Heads
+  await wait(180);
+  assert.equal(service.read('fill_target_2_7'),targetBefore,'preview leaves the target intact');
+  await midi([144,83,100]);await midi([128,83,0]); // Comp row, eighth clip
+  assert.match(service.read('part_result'),/^Filled/);
+  assert.notEqual(service.read('fill_target_2_7'),targetBefore);
+  assert.equal(service.read('capture_motif_1'),motifSource,'filling preserves the original take');
+  assert.match(service.read('fill_preview_2_7_1_8_1_0'),/^[0-9a-f]+\|384\|/,
+   'the same performance can still supply the rhythm for the newly filled clip');
+  await cc(51);await choose(1);
   await cc(52);
   assert.equal(Number(service.read('motif_clip_info_1').split(',')[4]),3);
   assert.equal(service.read('capture_pitch_classes_1'),'0');

@@ -74,6 +74,117 @@ fn recent_rhythm_rejects_missing_held_and_stale_material_without_editing_the_des
     assert_eq!(engine.capture_pending(4),2);assert!(engine.capture_commit(4));
 }
 
+#[test]
+fn recent_pitch_matches_a_saved_phrase_for_original_sequence_fit_and_event_heads() {
+    let mut engine = setup();
+    let mut output = Vec::new();
+    engine.tracks[1].clips[3].transpose = 5;
+    engine.follower_input_context("fic1,0,1,2");
+    engine.record_actions[1][67] = Some([7; 52]);
+    engine.live_note_on(1, 67, 102);
+    engine.live_note_on(1, 60, 91);
+    engine.advance_block(2500, &mut output);
+    engine.live_note_off(1, 60);
+    engine.advance_block(2500, &mut output);
+    engine.live_note_off(1, 67);
+    engine.follower_input_context("fic1,2,2,2");
+    engine.advance_block(10000, &mut output);
+    engine.live_note_on(1, 65, 78);
+    engine.advance_block(2000, &mut output);
+    engine.live_note_off(1, 65);
+
+    // Independent reference in concert pitch. The original attack order differs
+    // from both pitch order and release order.
+    let mut saved = Clip::new();
+    saved.add_note_raw(0, 0, 20, 67, 102);
+    saved.add_note_raw(0, 0, 10, 60, 91);
+    saved.add_note_raw(2, 60, 8, 65, 78);
+    saved.notes[0].actions = Some([7; 52]);
+    saved.notes[0].input_key = InputKey::new(0, 1);
+    saved.notes[1].input_key = InputKey::new(0, 1);
+    saved.notes[2].input_key = InputKey::new(2, 2);
+    engine.tracks[1].clips[0] = saved;
+    let pitch = engine.capture_pitch_clip(1).unwrap();
+    assert_eq!(pitch.notes, engine.tracks[1].clips[0].notes);
+    assert_eq!(pitch.length_steps, 16);
+    let before = engine.undo_snapshot();
+    for config in ["4_2_1_0","4_2_1_1","4_2_1_2","1_1_1_3","1_2_2_3_1_2"] {
+        let recent = engine.fill_preview(&format!("1_8_{config}"));
+        let saved = engine.fill_preview(&format!("1_0_{config}"));
+        assert!(!recent.starts_with("error:"), "{recent}");
+        assert_eq!(recent.split_once('|').unwrap().1, saved.split_once('|').unwrap().1, "{config}");
+    }
+    assert_eq!(engine.undo_snapshot(), before);
+    apply_batch(&mut engine, "usnap 7", &mut output);
+    write(&mut engine, "1_8_1_1_1_3", &mut output);
+    apply_batch(&mut engine, "ucommit 7", &mut output);
+    assert!(engine.part_result.starts_with("Filled"), "{}", engine.part_result);
+    let filled = &engine.tracks[2].clips[5];
+    assert!(filled.notes.iter().any(|note| note.pitch == 67 && note.actions == Some([7;52])));
+    assert!(filled.notes.iter().any(|note| note.pitch == 65 && note.input_key == InputKey::new(2,2)));
+    assert_eq!(engine.capture_pending(1), 3);
+    apply_batch(&mut engine, "uswap 7 8", &mut output);
+    assert_eq!(engine.undo_snapshot(), before);
+}
+
+#[test]
+fn recent_pitch_reverse_heads_meet_and_retrigger_one_middle_note() {
+    let mut engine = setup();
+    let mut output = Vec::new();
+    engine.follower_input_context("fic1,0,1,2");
+    for chord in [&[60,64][..], &[67][..], &[69][..]] {
+        for &pitch in chord { engine.live_note_on(1, pitch, 95); }
+        engine.advance_block(6000, &mut output);
+        for &pitch in chord { engine.live_note_off(1, pitch); }
+    }
+    write(&mut engine, "1_8_2_1_1_3", &mut output);
+    assert!(engine.part_result.starts_with("Filled"));
+    let clip = &engine.tracks[2].clips[5];
+    let pitches_at = |tick| clip.notes.iter().filter(|note| note.tick == tick)
+        .map(|note| note.pitch).collect::<Vec<_>>();
+    assert_eq!(pitches_at(0), [60,64,69]);
+    assert_eq!(pitches_at(96), [67]);
+    assert_eq!(pitches_at(192), [69,60,64]);
+}
+
+#[test]
+fn recent_pitch_refuses_unsafe_inputs_and_rechecks_the_take_on_write() {
+    let mut engine = setup();
+    let mut output = Vec::new();
+    let request = "1_8_4_2_1_0";
+    let target = engine.fill_target("2_5");
+    assert!(engine.fill_preview(request).starts_with("error:No recent"));
+    engine.live_note_on(1, 60, 100);
+    assert!(engine.fill_preview(request).contains("Release taps"));
+    engine.live_note_off(1, 60);
+    assert!(engine.fill_preview(request).contains("needs saved input key"));
+    engine.capture_clear();
+    engine.live_rendered_note_on(1, 72, 90);
+    engine.live_note_off(1, 72);
+    assert!(engine.fill_preview(request).contains("Use Capture for rendered notes"));
+    assert!(engine.fill_preview("1_3_1_8_1_0").contains(",90"));
+    engine.set_track_drum(1, true);
+    assert!(engine.fill_preview(request).contains("melodic pitch track"));
+    engine.set_track_drum(1, false);
+    engine.capture_clear();
+    engine.follower_input_context("fic1,0,1,2");
+    engine.live_note_on(1, 64, 90);
+    engine.live_note_off(1, 64);
+    let preview = engine.fill_preview(request);
+    let signature = preview.split_once('|').unwrap().0;
+    engine.advance_block(6000, &mut output);
+    engine.live_note_on(1, 67, 110);
+    engine.live_note_off(1, 67);
+    let command = format!("clipfill 2 5 {target} {request} {signature} {} own", Settings::comp().wire());
+    apply_batch(&mut engine, &command, &mut output);
+    assert!(engine.part_result.contains("Source changed"));
+    assert_eq!(engine.fill_target("2_5"), target);
+    assert_eq!(engine.capture_pending(1), 2);
+    write(&mut engine, "1_8_1_8_1_0", &mut output);
+    assert!(engine.part_result.starts_with("Filled"));
+    assert!(engine.capture_commit(1));
+}
+
 #[test] fn actor_library_styles_fill_without_a_source_clip_or_transport_changes(){
     for (bank,count) in [(16,crate::part_catalog::NAMES.len()),(17,crate::part_catalog::BASS_NAMES.len())] {
         for choice in 0..count {

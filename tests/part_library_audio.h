@@ -29,6 +29,20 @@ static void fill_part_track(int track,const char *request){
     if(strncmp(result,"Filled",6))fprintf(stderr,"library fill: %s\n",result);
     assert(!strncmp(result,"Filled",6));
 }
+static void check_recent_comp_playback(void){
+    sent_on=sent_off=0;memset(duet_balance,0,sizeof(duet_balance));duet_capture=1;
+    set("cmd","play");render(100);
+    for(int pass=0;pass<2;pass++){
+        set("chord_select",pass?"0,2,1,0,1,0,1,12":"0,0,1,0,1,0,1,12");render(100);
+        rendered_mask=0;render(1400);
+        unsigned triad=pass?((1u<<2)|(1u<<6)|(1u<<9)):((1u<<0)|(1u<<4)|(1u<<7));
+        assert(rendered_mask==triad);
+    }
+    set("cmd","stop");render(16);duet_capture=0;
+    assert(sent_on>=12 && sent_on==sent_off);
+    for(int pitch=0;pitch<128;pitch++)assert(duet_balance[2][pitch]==0);
+    set("chord_select","off");render(8);
+}
 #endif
 static void test_part_library(void){
     set("cmd","stop");render(8);set("chtracks","1");set("ch2:mix","1,0,0,0,0");set("ch0:mix","1,0,0,0,0");
@@ -203,18 +217,26 @@ static void test_part_library(void){
     fill_part_track(2,"2_0_3_8_1_0");
     assert(api->get_param(instance,"capture_motif_3",recent_after,sizeof(recent_after))>0);
     assert(!strcmp(recent_before,recent_after));
-    sent_on=sent_off=0;memset(duet_balance,0,sizeof(duet_balance));duet_capture=1;
-    set("cmd","play");render(100);
-    for(int pass=0;pass<2;pass++){
-        set("chord_select",pass?"0,2,1,0,1,0,1,12":"0,0,1,0,1,0,1,12");render(100);
-        rendered_mask=0;render(1400);
-        unsigned triad=pass?((1u<<2)|(1u<<6)|(1u<<9)):((1u<<0)|(1u<<4)|(1u<<7));
-        assert(rendered_mask==triad);
-    }
-    set("cmd","stop");render(16);duet_capture=0;
-    assert(sent_on>=12 && sent_on==sent_off);
-    for(int pitch=0;pitch<128;pitch++)assert(duet_balance[2][pitch]==0);
-    set("chord_select","off");render(8);
+    check_recent_comp_playback();
     puts("Recent rhythm: two live taps drive Comp through C and D major with paired releases and reusable Capture");
+
+    /* Retrospective pitch reaches the same grain renderer from the controller
+       input adapter, even when the source track has no clip. */
+    set("state","movy1\nbpm 12000\nlink 0\ntk 2 0 0\ncl 2 0 16 0 \n");
+    set("ch3:midi_fx1:role","Follower");set("ch3:midi_fx1:travel_map","Relative");
+    set("ch3:midi_fx1:render_channel","Off");render(8);
+    set("surface_events","101,3,144,270,60,105,0,-1,0;102,3,144,271,64,75,0,-1,0");
+    render(18);
+    set("surface_events","103,3,128,271,64,0,0,-1,0;104,3,128,270,60,0,0,-1,0");
+    render(42);
+    set("surface_events","105,3,144,272,67,97,0,-1,0");render(22);
+    set("surface_events","106,3,128,272,67,0,0,-1,0");render(2);
+    assert(api->get_param(instance,"capture_motif_3",recent_before,sizeof(recent_before))>0);
+    assert(strstr(recent_before,"3c69") && strstr(recent_before,"404b") && strstr(recent_before,"4361"));
+    fill_part_track(2,"3_8_2_1_1_3");
+    assert(api->get_param(instance,"capture_motif_3",recent_after,sizeof(recent_after))>0);
+    assert(!strcmp(recent_before,recent_after));
+    check_recent_comp_playback();
+    puts("Recent pitch: controller chord and single note feed forward/reverse Event Heads across C and D with paired releases");
 #endif
 }
