@@ -94,6 +94,15 @@ test('direct play-mode choices retain device Back history, playback and saved pe
   assert.match(service.read('part_result'),/^Filled/);
   assert.notEqual(service.read('fill_target_2_6'),libraryTarget);
   assert.equal(service.read('capture_motif_1'),motifSource,'the library fill leaves the original Capture available');
+  // The jog changes dynamics on the physical Fill controller, before the next pad write.
+  await midi([176,14,2]);await wait(180);
+  const mixedPreview=service.read('fill_preview_16_1_1_8_1_0_0_0_50').split('|');
+  assert.notEqual(mixedPreview[3],libraryPreview.split('|')[3]);
+  await midi([144,81,100]);await midi([128,81,0]); // Comp row, sixth clip
+  assert.match(service.read('part_result'),/^Filled/);
+  assert.equal(service.read('fill_preview_2_5_0_0_1_2').split('|')[3],mixedPreview[3],
+   'written note timing, pitches, gates and per-voice velocities match the 50% preview');
+  assert.equal(service.read('capture_motif_1'),motifSource);
   await cc(51);await choose(1);
   await cc(52);
   assert.equal(Number(service.read('motif_clip_info_1').split(',')[4]),3);

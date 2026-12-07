@@ -1,9 +1,9 @@
 {
-  "version": "0.34.1-hbclean.373",
-  "previous_version": "0.34.1-hbclean.372",
+  "version": "0.34.1-hbclean.374",
+  "previous_version": "0.34.1-hbclean.373",
   "workflow": "chord-play.yml",
-  "title": "Movy 0.34.1-hbclean.373 \u2014 play Comp and Bass styles with your own rhythm",
-  "notes": "docs/library-rhythm-fill.md",
+  "title": "Movy 0.34.1-hbclean.374 \u2014 blend the accents of your groove and phrase",
+  "notes": "docs/fill-accents.md",
   "assets": [
     "harmonybus-movy-module.tar.gz",
     "SHA256SUMS",

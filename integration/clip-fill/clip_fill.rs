@@ -202,11 +202,16 @@ impl Engine {
 
     fn fill_plan(&self,request:&str)->Result<Plan,&'static str>{
         let fields:Vec<usize>=request.split('_').map(str::parse).collect::<Result<_,_>>().map_err(|_|"Invalid sources")?;
-        if fields.len()!=6&&fields.len()!=8 {return Err("Invalid sources");}
+        if !matches!(fields.len(),6|8|9) {return Err("Invalid sources");}
         let [pitch_track,pitch_slot,rhythm_track,rhythm_slot,bars,alignment]=fields[..6] else {unreachable!()};
         // Optional edit-time phase offsets. The legacy six-field request remains identical.
         let pitch_rotation=fields.get(6).copied().unwrap_or(0);
         let rhythm_rotation=fields.get(7).copied().unwrap_or(0);
+        // The optional ninth field is the percentage of each pitch note's velocity.
+        let phrase_accent=fields.get(8).copied().unwrap_or(0);
+        if phrase_accent>100 || (fields.len()==9 && alignment>1) {
+            return Err("Accent blend needs Sequence or Fit and 0-100 percent");
+        }
         if bars>16||alignment>4||pitch_rotation>15||rhythm_rotation>15 {
             return Err("Invalid length, alignment or rotation");
         }
@@ -323,7 +328,8 @@ impl Engine {
                 for source_note in pitch.notes.iter().filter(|note|note.tick==onset&&note.vel>0) {
                     if clip.notes.len()>=MAX_NOTES{return Err("Clip note capacity exceeded");}
                     let mut note=source_note.clone();note.input_key=note.input_key.or(pitch.input_key);
-                    note.tick=tick;note.step=(tick/TICKS_PER_STEP) as u16;note.gate=gate.max(1).min(duration-tick);note.vel=velocity;
+                    note.tick=tick;note.step=(tick/TICKS_PER_STEP) as u16;note.gate=gate.max(1).min(duration-tick);
+                    note.vel=((usize::from(velocity)*(100-phrase_accent)+usize::from(source_note.vel)*phrase_accent+50)/100) as u8;
                     note.pressure.clear();clip.notes.push(note);
                 }
             }
@@ -332,8 +338,10 @@ impl Engine {
         if (clip.notes.is_empty()&&alignment!=2)||clip.length_steps>MAX_STEPS{return Err("Empty result");}
         let mut hash=std::collections::hash_map::DefaultHasher::new();
         // Explicit zero offsets and old six-field requests have identical signatures.
-        if fields.len()==8&&pitch_rotation==0&&rhythm_rotation==0 {
+        if fields.len()>6 && phrase_accent==0 && pitch_rotation==0 && rhythm_rotation==0 {
             fields[..6].iter().map(usize::to_string).collect::<Vec<_>>().join("_").hash(&mut hash);
+        } else if fields.len()==9 && phrase_accent==0 {
+            request.rsplit_once('_').unwrap().0.hash(&mut hash);
         } else { request.hash(&mut hash); }
         drum.hash(&mut hash);
         if let Some(part)=&library {format!("{:?}",part.lanes).hash(&mut hash);}

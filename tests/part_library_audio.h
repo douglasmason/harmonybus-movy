@@ -233,6 +233,21 @@ static void test_part_library(void){
     check_recent_comp_playback();
     puts("Comp library: recent taps articulate C and D triads directly from Quarters with balanced releases");
 
+    /* One tap articulates a two-voice pinch. Check velocities after HB rendering. */
+    set("state","movy1\nbpm 12000\nlink 0\ntk 2 0 0\ncl 2 0 16 0 \n");render(2);
+    set("ch2:midi_fx1:render_channel","3");
+    set("cmd","mute 2 0;non 3 41 80");render(24);set("cmd","nof 3 41");render(2);
+    fill_part_track(2,"16_11_3_8_1_0_0_0_50");
+    set("chord_select","0,0,1,0,1,0,1,12");render(16);
+    source_velocity_count=0;velocity_channel_filter=2;capture_source_velocity=1;
+    set("cmd","play");render(500);set("cmd","stop");render(16);
+    capture_source_velocity=0;velocity_channel_filter=-1;
+    assert(source_velocity_count==2);
+    assert((source_velocities[0]==91&&source_velocities[1]==86)||
+           (source_velocities[0]==86&&source_velocities[1]==91));
+    set("chord_select","off");render(8);
+    puts("Fill accents: a velocity-80 tap renders the two Travis Pick voices at 91 and 86");
+
     /* Retrospective pitch reaches the same grain renderer from the controller
        input adapter, even when the source track has no clip. */
     set("state","movy1\nbpm 12000\nlink 0\ntk 2 0 0\ncl 2 0 16 0 \n");

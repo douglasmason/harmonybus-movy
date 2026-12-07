@@ -15,6 +15,7 @@ import {partNamesFor,partStockCount} from './part-library.js';
 import {userParts,type UserPart,type PartKind} from './part-storage.js';
 let active=false,choices=[1,0,2,0,1,0],keep=false;
 let pitchRotation=0,rhythmRotation=0;
+let phraseAccent=0;
 let savedRhythm:[number,number]=[2,0];
 const grainRates=['1/16','1/8','1/4','1/2','1 bar'];
 const grainHeads=['Forward','+ Reverse','+ PingPong','+ Forward'];
@@ -23,7 +24,7 @@ let lanePage=0;
 let libraryEntry:UserPart|null=null;
 let stagedLibrary:{bank:number;choice:number;payload:string;generation:number}|null=null;
 type FillSnapshot={
-    choices:number[]; keep:boolean; pitchRotation:number; rhythmRotation:number; savedRhythm:[number,number];
+    choices:number[]; keep:boolean; pitchRotation:number; rhythmRotation:number; phraseAccent:number; savedRhythm:[number,number];
     request:string; preview:string; generation:number; set:string|null;
     libraryEntry:UserPart|null;
 };
@@ -32,6 +33,7 @@ type FillSnapshot={
 let memories:[FillSnapshot|null,FillSnapshot|null]=[null,null];
 const libraryKind=(selection=choices):PartKind|null=>selection[0]===16?'comp':selection[0]===17?'bass':null;
 const sourceIsDrum=():boolean=>!libraryKind()&&drumFillTrack(choices[0]);
+const blendsAccents=():boolean=>choices[5]<2&&!sourceIsDrum();
 const selectedEntry=(selection=choices):UserPart|null=>{
     const kind=libraryKind(selection);return kind&&selection[1]>=partStockCount(kind)?userParts(kind)[selection[1]-partStockCount(kind)]??null:null;
 };
@@ -50,7 +52,7 @@ function fillMemory(slot:number,save:boolean):void{
     if(save){
         if(!validPreview()||!engineReady()){seqToast('Finish preview before saving '+name);return;}
         memories[slot]={
-            choices:[...choices],keep,pitchRotation,rhythmRotation,savedRhythm:[...savedRhythm],
+            choices:[...choices],keep,pitchRotation,rhythmRotation,phraseAccent,savedRhythm:[...savedRhythm],
             request,preview,generation,set,libraryEntry:libraryEntry?{...libraryEntry}:null,
         };
         message='Saved '+name;seqToast('Fill '+name+' saved');
@@ -69,6 +71,7 @@ function fillMemory(slot:number,save:boolean):void{
         choices=[...saved.choices];keep=saved.keep;
         libraryEntry=saved.libraryEntry?{...saved.libraryEntry}:null;
         pitchRotation=saved.pitchRotation;rhythmRotation=saved.rhythmRotation;
+        phraseAccent=saved.phraseAccent;
         savedRhythm=[...saved.savedRhythm];
         request=saved.request;preview=current;
         generation=engineGeneration();set=currentSetUuid();refreshAt=0;
@@ -82,7 +85,7 @@ export function fillActive():boolean{return active&&seqState.sessionMode&&clipsP
 const get=(key:string):string=>String(host_module_get_param(key)??'');
 export function setFillActive(enabled:boolean):void {
     active=enabled;message='';refreshAt=0;
-    if(enabled){pitchRotation=0;rhythmRotation=0;memories=[null,null];setClipsPage(0);refresh();}
+    if(enabled){pitchRotation=0;rhythmRotation=0;phraseAccent=0;memories=[null,null];setClipsPage(0);refresh();}
     appState.dirty=true;
 }
 function refresh():void {
@@ -94,7 +97,10 @@ function refresh():void {
     if(values[3]===-1)values[3]=8;
     if(choices[5]===4){values[2]=0;values[3]=0;}
     // Keep default six-field requests byte-for-byte compatible.
-    request=(original||(!pitchRotation&&!rhythmRotation)?values:[...values,pitchRotation,rhythmRotation]).join('_');
+    const accent=blendsAccents()?phraseAccent:0;
+    if(!original&&(pitchRotation||rhythmRotation||accent))values.push(pitchRotation,rhythmRotation);
+    if(accent)values.push(accent);
+    request=values.join('_');
     generation=engineGeneration();set=currentSetUuid();
     const kind=libraryKind();libraryEntry=selectedEntry();
     if(!engineReady())preview='error:Engine unavailable';
@@ -102,6 +108,9 @@ function refresh():void {
     else {prepareLibrary(choices,libraryEntry);preview=get('fill_preview_'+request);}
     lanePage=Math.min(lanePage,Math.max(0,Math.ceil(previewLanes().length/4)-1));
     peekUntil=Date.now()+1800;message='';appState.dirty=true;
+}
+function queuePreview():void {
+    refreshAt=Date.now()+70;preview='error:Preparing preview';message='';appState.dirty=true;
 }
 export function fillTick():void{
     if(active&&(!seqState.sessionMode||set!==currentSetUuid()||generation!==engineGeneration())){active=false;appState.dirty=true;}
@@ -113,6 +122,12 @@ export function fillMidi(data:number[]):boolean {
     const status=data[0]&240,key=data[1],value=data[2];
     if((status===144||status===128)&&key<8){if(status===144&&value){if(key===7)setFillActive(false);else refresh();}return true;}
     if(status!==176)return false;
+    if(key===14&&blendsAccents()){
+        if(!value)return true;
+        const next=Math.max(0,Math.min(100,phraseAccent+25*(value<64?value:value-128)));
+        if(next!==phraseAccent){phraseAccent=next;queuePreview();}
+        return true;
+    }
     if(key===51||key===14||key===MoveMainButton){if(value)setFillActive(false);return true;}
     if(key<71||key>78)return false;
     if(!value)return true;const knob=key-71,direction=value<64?1:-1;
@@ -132,7 +147,7 @@ export function fillMidi(data:number[]):boolean {
         if(sourceIsDrum()||choices[5]===2||choices[5]===4){seqToast('Captured head motion cannot be rotated independently');return true;}
         if(knob===0)pitchRotation=(pitchRotation+direction+16)%16;
         else rhythmRotation=(rhythmRotation+direction+16)%16;
-        refreshAt=Date.now()+70;preview='error:Preparing preview';message='';appState.dirty=true;
+        queuePreview();
         return true;
     }
     if(knob<6){
@@ -167,7 +182,7 @@ export function fillMidi(data:number[]):boolean {
             }
             pitchRotation=0;rhythmRotation=0;
         }
-        refreshAt=Date.now()+70;preview='error:Preparing preview';message='';appState.dirty=true;
+        queuePreview();
     }
     else if(knob===6){keep=direction>0;appState.dirty=true;}
     else setFillActive(false);
@@ -226,11 +241,12 @@ export function renderFill():boolean {
     const memoryLabel=(slot:number):string=>{
         const saved=memories[slot];
         if(!saved)return '-';
-        return saved.keep===keep&&saved.pitchRotation===pitchRotation&&
+        return saved.keep===keep&&saved.pitchRotation===pitchRotation&&saved.phraseAccent===phraseAccent&&
             saved.rhythmRotation===rhythmRotation&&
             saved.choices.every((value,index)=>choices[index]===value)?'*':'+';
     };
     const memoryLabels=` A${memoryLabel(0)} B${memoryLabel(1)}`;
+    const accentLabel=phraseAccent===0?'Rhythm':phraseAccent===100?'Phrase':`${phraseAccent}% phrase`;
     line(1,kind?`FILL ${kind==='comp'?'COMP':'BASS'} LIB`+memoryLabels:drum?'FILL DRUM'+memoryLabels:grain?`GRAIN H1:${pitchRotation} H2:${rhythmRotation}`+memoryLabels:recordedXY?`BAKE HEAD XY`+memoryLabels:`FILL P${pitchRotation} R${rhythmRotation}`+memoryLabels);
     line(12,kind?'1 Actor / 2 '+partNamesFor(kind)[choices[1]]:`1/2 ${recordedXY?'Take':'Pitch'} T${choices[0]+1} ${choices[1]<0?'Recent':'C'+(choices[1]+1)}`);
     line(22,kind&&choices[5]===2?'3/4 Rhythm: saved style':drum||choices[5]===2?'3/4 Rhythm: original':recordedXY?'3/4 Saved pitch/rhythm':grain?`3 ${grainRates[choices[2]]}  4 ${grainHeads[choices[3]]}`:`3/4 Rhythm T${choices[2]+1} ${choices[3]<0?'Recent':'C'+(choices[3]+1)}`);
@@ -240,10 +256,10 @@ export function renderFill():boolean {
         const notes=(encoded??'').split(';').filter(Boolean).map(note=>note.split(',').map(Number));
         const low=Math.min(...notes.map(note=>note[2])),span=Math.max(1,Math.max(...notes.map(note=>note[2]))-low);
         for(const [tick,gate,pitch,velocity] of notes){const left=Math.floor(tick*126/Number(duration));fill_rect(left,49-Math.round(9*(pitch-low)/span),Math.max(1,Math.min(127-left,Math.floor(gate*126/Number(duration)))),velocity>=96?3:1,1);}
-        line(57,`${count} notes | Sh7/8:A/B`);
+        line(57,blendsAccents()?`${count} notes  Jog: ${accentLabel}`:`${count} notes | Sh7/8:A/B`);
     }else{
         line(43,`7 ${keep?'Keep weaving':'Own content'} / 8 Exit`);
-        line(54,message|| (preview.startsWith('error:')?preview.slice(6):'Sh 5/6 Save 7/8 Recall'));
+        line(54,message|| (preview.startsWith('error:')?preview.slice(6):blendsAccents()?'Jog accents: '+accentLabel:'Sh 5/6 Save 7/8 Recall'));
     }
     return true;
 }
