@@ -1,5 +1,7 @@
 # Clip Fill — Movy 0.34.1-hbclean.257
 
+Movy hbclean.374 adds a jog-wheel accent blend in Sequence and Fit. Choose how much of the pitch phrase's velocity each voice keeps when playing another groove. Press the jog, Back or K8 to exit. [Hear how a two-string attack changes](fill-accents.md)
+
 Movy hbclean.373 lets **Comp Library** and **Bass Library** supply pitches directly to Sequence and Fit. K3/K4 choose the groove from a clip or recent taps. [Play a library style with your own rhythm](library-rhythm-fill.md)
 
 Movy hbclean.372 adds **Recent** before C1 on the melodic pitch selector. A phrase played on a follower can supply pitches directly to Sequence, Fit, Original or Event Heads. [Try a chord and an answering note](recent-pitch-fill.md)
@@ -11,7 +13,7 @@ including saved-style previews, full recipe/automation recall and A/B source
 identity checks. Knob 1 reaches the actor libraries after Track 16; knob 2
 selects a style. Library sources default to their saved length and phrasing.
 
-Pair with HarmonyBus 0.2.297. Clips Setup knob 5 opens Fill. Existing clips are the sources: nothing has to be saved into a library. Source clips may be stopped, muted or in another bank. Back, jog or knob 8 exits Fill; leaving Clips disarms it.
+Pair with HarmonyBus 0.2.297. Clips Setup knob 5 opens Fill. Existing clips are the sources: nothing has to be saved into a library. Source clips may be stopped, muted or in another bank. Press Back, the jog or knob 8 to exit Fill; leaving Clips disarms it.
 
 | Knob | Selection |
 | --- | --- |

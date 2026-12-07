@@ -15,6 +15,56 @@ fn write(engine:&mut Engine,request:&str,out:&mut Vec<OutEvent>)->String {
 }
 
 #[test]
+fn fill_accent_mix_uses_each_selected_voice_and_preserves_the_rhythm() {
+    let mut engine=setup();
+    let mut out=Vec::new();
+    // The two voices straddle the full MIDI range. The later group is very soft.
+    for (note,velocity) in engine.tracks[1].clips[3].notes.iter_mut().zip([127,1,7]) {note.vel=velocity;}
+    for (note,velocity) in engine.tracks[4].clips[2].notes.iter_mut().zip([1,2,127,3]) {note.vel=velocity;}
+    let cases=[(0,[2,2,127,3,3]),(25,[33,2,97,34,3]),(50,[65,2,67,65,2]),
+        (75,[96,1,37,96,2]),(100,[127,1,7,127,1])];
+    for (amount,expected) in cases {
+        let request=format!("1_3_4_2_1_0_0_0_{amount}");
+        let before=engine.undo_snapshot();
+        let preview=engine.fill_preview(&request);
+        assert_eq!(engine.undo_snapshot(),before);
+        if amount==0 {assert_eq!(preview,engine.fill_preview("1_3_4_2_1_0"));}
+        apply_batch(&mut engine,"usnap 118",&mut out);
+        write(&mut engine,&request,&mut out);
+        assert!(engine.part_result.starts_with("Filled"));
+        let notes=&engine.tracks[2].clips[5].notes;
+        assert_eq!(notes.iter().map(|note|note.vel).collect::<Vec<_>>(),expected);
+        assert_eq!(notes.iter().map(|note|(note.tick,note.gate,note.pitch)).collect::<Vec<_>>(),
+            [(0,48,60),(0,48,64),(96,48,67),(288,48,60),(288,48,64)]);
+        apply_batch(&mut engine,"ucommit 118;uswap 118 119",&mut out);
+        assert_eq!(engine.undo_snapshot(),before);
+    }
+    assert_eq!(engine.fill_preview("1_3_4_2_1_1_1_2_0"),engine.fill_preview("1_3_4_2_1_1_1_2"));
+    for bad in ["1_3_4_2_1_0_0_0_101","1_3_4_2_1_2_0_0_50","1_3_4_2_1_3_0_0_50","1_3_0_0_1_4_0_0_50"] {
+        assert!(engine.fill_preview(bad).starts_with("error:"),"{bad}");
+    }
+}
+
+#[test]
+fn recent_taps_and_rotated_library_groups_mix_in_fit_and_reject_stale_accents() {
+    let mut engine=setup();
+    let mut out=Vec::new();
+    engine.live_note_on(3,60,41);engine.advance_block(2500,&mut out);engine.live_note_off(3,60);
+    let request="16_11_3_8_1_1_0_0_50";
+    let preview=engine.fill_preview(request);
+    assert!(preview.contains("0,10,48,72;0,10,64,66"),"{preview}");
+    let rotated=engine.fill_preview("16_11_3_8_1_1_1_0_50");
+    assert!(rotated.contains("0,10,55,60"),"{rotated}");
+    let different="16_11_3_8_1_1_0_0_100";
+    let target=engine.fill_target("2_5");
+    let command=format!("clipfill 2 5 {target} {different} {} {} own",preview.split('|').next().unwrap(),Settings::comp().wire());
+    apply_batch(&mut engine,&command,&mut out);
+    assert!(engine.part_result.contains("Source changed"));assert_eq!(engine.fill_target("2_5"),target);
+    write(&mut engine,request,&mut out);
+    assert!(engine.part_result.starts_with("Filled"));assert_eq!(engine.capture_pending(3),1);
+}
+
+#[test]
 fn recent_rhythm_keeps_tap_timing_velocities_and_gates_while_the_pitch_clip_supplies_chords(){
     for running in [false,true] {
         let mut engine=setup();
