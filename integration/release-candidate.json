@@ -1,9 +1,9 @@
 {
-  "version": "0.34.1-hbclean.377",
-  "previous_version": "0.34.1-hbclean.376",
+  "version": "0.34.1-hbclean.378",
+  "previous_version": "0.34.1-hbclean.377",
   "workflow": "chord-play.yml",
-  "title": "Movy 0.34.1-hbclean.377 \u2014 audition recipe variations and answer on offbeats",
-  "notes": "docs/session-player-completion.md",
+  "title": "Movy 0.34.1-hbclean.378 — bake offbeat answers and blended rhythms",
+  "notes": "docs/head-motion-record-bake.md",
   "assets": [
     "harmonybus-movy-module.tar.gz",
     "SHA256SUMS",
