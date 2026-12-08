@@ -1,8 +1,8 @@
 {
-  "version": "0.34.1-hbclean.375",
-  "previous_version": "0.34.1-hbclean.374",
+  "version": "0.34.1-hbclean.376",
+  "previous_version": "0.34.1-hbclean.375",
   "workflow": "chord-play.yml",
-  "title": "Movy 0.34.1-hbclean.375 \u2014 manually brush the conductor chord",
+  "title": "Movy 0.34.1-hbclean.376 \u2014 hold one note across Move, Launchpad and the harp",
   "notes": "docs/chord-strings.md",
   "assets": [
     "harmonybus-movy-module.tar.gz",
