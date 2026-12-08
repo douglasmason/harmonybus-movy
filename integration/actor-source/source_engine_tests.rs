@@ -144,7 +144,7 @@ mod source_routing_tests {
     #[test]
     fn invalid_route_is_atomic_and_cycles_reference_only_raw_material() {
         let mut engine=setup();let original=engine.source_routes;
-        for message in ["16 1 0 0 0 0 0","3 1 -1 0 0 0 0","3 1 0 9 0 0 0","3 2 0 0 0 0 0","3 1 0 0 0 0 3"] {
+        for message in ["16 1 0 0 0 0 0","3 1 -1 0 0 0 0","3 1 0 9 0 0 0","3 2 0 0 0 0 0","3 1 0 0 0 0 4"] {
             assert!(!engine.source_route_set(message));assert_eq!(engine.source_routes,original);
         }
         engine.source_route_set("1 1 3 0 2 0 0");
@@ -336,14 +336,21 @@ mod source_routing_tests {
     #[ignore = "isolated release-mode timing measurement, not a hardware audio assertion"]
     fn source_routing_benchmark() {
         use std::time::Instant;
-        for (enabled,alignment,expression_fit,amount) in [(false,0,false,100),(true,0,false,100),(true,1,false,100),(true,2,false,100),(true,0,true,100),(true,0,false,50),(true,0,false,0)] {
+        for (enabled,alignment,expression_fit,amount,spray,duck) in [
+            (false,0,false,100,0,0),(true,0,false,100,0,0),(true,1,false,100,0,0),
+            (true,2,false,100,0,0),(true,0,true,100,0,0),(true,0,false,50,0,0),
+            (true,0,false,0,0,0),(true,3,false,100,0,0),(true,3,false,100,8,0),(false,0,false,100,0,60),
+        ] {
             let mut engine=setup();engine.source_route_set(&format!("3 {} 1 0 2 0 {alignment}",enabled as u8));
-            engine.source_routes[3].rhythm_amount=amount;
-            if expression_fit {engine.source_routes[3].expression=Some(crate::source_route::ClipRef{track:1,slot:0});engine.source_routes[3].expression_fit=true;}
+            let mut route=engine.source_routes[3];
+            route.rhythm_amount=amount;route.duck_depth=duck;
+            route.head_spray=spray;
+            if expression_fit {route.expression=Some(crate::source_route::ClipRef{track:1,slot:0});route.expression_fit=true;}
+            engine.source_route_set(&route.message(3));
             let mut output=Vec::with_capacity(4096);
             let started=Instant::now();let mut count=0usize;
             for _ in 0..100_000 {engine.advance_block(250,&mut output);count+=output.len();output.clear();}
-            println!("source-routing enabled={enabled} alignment={alignment} expression_fit={expression_fit} amount={amount} ticks=100000 events={count} elapsed_us={}",started.elapsed().as_micros());
+            println!("source-routing enabled={enabled} alignment={alignment} expression_fit={expression_fit} amount={amount} spray={spray} duck={duck} ticks=100000 events={count} elapsed_us={}",started.elapsed().as_micros());
         }
     }
 
@@ -490,5 +497,381 @@ mod source_fit_window_tests {
         for _ in 1..96 {tick(&mut engine);}
         assert_eq!(pitches(&tick(&mut engine),3),vec![72]);
         assert!(engine.source_preview(3).unwrap().contains("\"alignment\":2"));
+    }
+}
+
+#[cfg(test)]
+mod live_midi_head_tests {
+    use super::*;
+    use crate::source_route::{Alignment,ClipRef};
+    fn engine_with_sparse_source() -> Engine {
+        let mut engine=Engine::new(48000,12000);
+        engine.playing=true;
+        for track in [1,2,3] {
+            engine.tracks[track].playing_slot=Some(0);
+            engine.tracks[track].clips[0].set_loop(0,16);
+        }
+        let source=&mut engine.tracks[1].clips[0];
+        source.add_note_raw(0,0,36,60,100);
+        source.add_note_raw(0,0,36,64,100);
+        source.add_note_raw(8,192,36,67,100);
+        source.add_note_raw(12,288,36,69,100);
+        // An eighth-note donor drives a much sparser three-event melody.
+        for index in 0..8_u32 {
+            engine.tracks[2].clips[0].add_note_raw(
+                (index*2) as u16,index*48,24,36,100);
+        }
+        engine.tracks[3].clips[0].add_note_raw(0,0,24,30,100);
+        assert!(engine.source_route_set("3 1 1 0 2 0 3"));
+        engine
+    }
+    fn tick(engine:&mut Engine)->Vec<OutEvent> {
+        let mut output=Vec::new();engine.advance_block(250,&mut output);output
+    }
+    fn ons(output:&[OutEvent])->Vec<u8> {
+        output.iter().filter_map(|event|match event {
+            OutEvent::NoteOn{track:3,pitch,..}=>Some(*pitch),_=>None
+        }).collect()
+    }
+    #[test]
+    fn sparse_source_events_follow_donor_rhythm_as_dual_forward_reverse_heads() {
+        let mut engine=engine_with_sparse_source();
+        let original=engine.tracks[1].clips[0].notes.clone();
+        let mut attacks=Vec::new();
+        let mut releases=Vec::new();
+        for position in 0..=240 {
+            let events=tick(&mut engine);
+            if !ons(&events).is_empty(){attacks.push((position,ons(&events)));}
+            let count=events.iter().filter(|event|matches!(event,OutEvent::NoteOff{track:3,..})).count();
+            if count>0{releases.push((position,count));}
+        }
+        assert_eq!(attacks,vec![
+            (0,vec![60,64,69]),(48,vec![67]),(96,vec![69,60,64]),
+            (144,vec![60,64,69]),(192,vec![67]),(240,vec![69,60,64])
+        ]);
+        assert_eq!(releases,vec![(24,3),(72,1),(120,3),(168,3),(216,1)]);
+        // Donor playback legitimately updates transient fired flags. The
+        // authored notes, pitches and dynamics must remain unmodified.
+        let material=|notes:&[crate::clip::Note]|notes.iter()
+            .map(|note|(note.tick,note.pitch,note.vel,note.gate)).collect::<Vec<_>>();
+        assert_eq!(material(&engine.tracks[1].clips[0].notes),material(&original));
+    }
+    #[test]
+    fn solo_reverse_pingpong_and_forward_heads_share_one_note_owner() {
+        for (mode,expected) in [
+            (0,vec![60,64]),
+            (1,vec![60,64,69]),
+            (2,vec![60,64]),
+            (3,vec![60,64]),
+        ] {
+            let mut engine=engine_with_sparse_source();
+            let mut route=engine.source_routes[3];route.head_mode=mode;
+            assert!(engine.source_route_set(&route.message(3)));
+            assert_eq!(ons(&tick(&mut engine)),expected,"mode {mode}");
+        }
+        let mut engine=engine_with_sparse_source();
+        let mut route=engine.source_routes[3];
+        route.head_mode=2;route.head_first_offset=1;route.head_second_offset=2;
+        assert!(engine.source_route_set(&route.message(3)));
+        assert_eq!(ons(&tick(&mut engine)),vec![67,69]);
+        // At the next grain the two heads read different note groups.
+        for _ in 1..48{tick(&mut engine);}
+        assert_eq!(ons(&tick(&mut engine)),vec![69,67]);
+        assert_eq!(engine.gates.iter().filter(|gate|gate.track==3).count(),2);
+    }
+    #[test]
+    fn head_settings_reload_and_bad_values_fail_atomically() {
+        let mut engine=engine_with_sparse_source();
+        let mut route=engine.source_routes[3];
+        route.head_mode=3;route.head_first_offset=7;route.head_second_offset=15;
+        assert!(engine.source_route_set(&route.message(3)));
+        let text=route.message(3);
+        assert_eq!(text.split_whitespace().count(),30);
+        assert!(engine.source_preview(3).unwrap().contains("\"alignment\":3"));
+        assert!(engine.source_preview(3).unwrap().contains("\"head_first_offset\":7"));
+        let saved=crate::persist::serialize(&engine);
+        let mut loaded=Engine::new(48000,12000);
+        assert!(crate::persist::load(&mut loaded,&saved));
+        assert_eq!(loaded.source_routes[3],route);
+        let before=engine.source_routes;
+        let mut fields=text.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+        fields[27]="4".to_owned();
+        assert!(!engine.source_route_set(&fields.join(" ")));
+        fields[27]="3".to_owned();fields[28]="16".to_owned();
+        assert!(!engine.source_route_set(&fields.join(" ")));
+        fields[28]="7".to_owned();fields.pop();
+        assert!(!engine.source_route_set(&fields.join(" ")));
+        assert_eq!(engine.source_routes,before);
+        assert!(engine.source_route_set("3 1 1 0 2 0 0"));
+        assert_eq!(engine.source_routes[3].head_mode,1);
+        assert_eq!(engine.source_routes[3].alignment,Alignment::Sequential);
+    }
+    #[test]
+    fn mute_source_loss_and_recording_preserve_release_and_gate_ownership() {
+        let mut engine=engine_with_sparse_source();
+        assert_eq!(ons(&tick(&mut engine)),vec![60,64,69]);
+        engine.tracks[1].muted=true;
+        for position in 1..=48 {
+            let events=tick(&mut engine);
+            if position==24 {
+                for pitch in [60,64,69] {
+                    assert!(events.contains(&OutEvent::NoteOff{track:3,pitch}));
+                }
+            }
+            assert!(ons(&events).is_empty());
+        }
+        engine.tracks[1].muted=false;
+        for _ in 49..96 {tick(&mut engine);}
+        assert_eq!(ons(&tick(&mut engine)),vec![67]);
+        let mut stop=Vec::new();engine.stop(&mut stop);
+        assert!(stop.contains(&OutEvent::NoteOff{track:3,pitch:67}));
+        assert!(engine.gates.iter().all(|gate|gate.track!=3));
+        let mut engine=engine_with_sparse_source();
+        engine.recording=true;engine.rec_track=3;
+        assert_eq!(ons(&tick(&mut engine)),vec![30],"recording uses Own, never flattens live readers");
+    }
+    #[test]
+    fn independent_field_drivers_scrub_sparse_chord_groups_on_donor_attacks_only() {
+        let mut engine=engine_with_sparse_source();
+        let mut route=engine.source_routes[3];
+        route.head_first_driver=3; // shared Field 1, X
+        route.head_second_driver=4; // shared Field 2, Y
+        assert!(engine.source_route_set(&route.message(3)));
+        assert_eq!(route.message(3).split_whitespace().count(),32);
+        engine.source_position_inputs.field[0]=Some(0);
+        engine.source_position_inputs.field[1]=Some(16383);
+        // Head 1 = C/E, reverse head 2 at end = C/E; no double triggers.
+        assert_eq!(ons(&tick(&mut engine)),vec![60,64]);
+        assert!(engine.source_preview(3).unwrap().contains("\"head_positions\":[0,16383]"));
+        // Moving X/Y does not directly synthesize anything until a donor attack.
+        engine.source_position_inputs.field[0]=Some(16383);
+        engine.source_position_inputs.field[1]=Some(0);
+        for position in 1..48 {
+            let events=tick(&mut engine);
+            assert!(ons(&events).is_empty(),"no idle retrigger at tick {position}");
+            if position==24{
+                assert!(events.contains(&OutEvent::NoteOff{track:3,pitch:60}));
+                assert!(events.contains(&OutEvent::NoteOff{track:3,pitch:64}));
+            }
+        }
+        // Both independently driven heads now choose the last source event.
+        assert_eq!(ons(&tick(&mut engine)),vec![69]);
+        engine.source_position_inputs.field[0]=Some(8192);
+        engine.source_position_inputs.field[1]=Some(8192);
+        for _ in 49..96 {tick(&mut engine);}
+        assert_eq!(ons(&tick(&mut engine)),vec![67]);
+        let mut output=Vec::new();engine.stop(&mut output);
+        assert!(output.contains(&OutEvent::NoteOff{track:3,pitch:67}));
+        assert!(engine.gates.is_empty());
+    }
+    #[test]
+    fn local_drivers_and_missing_field_fall_back_to_independent_clocked_heads() {
+        let mut engine=engine_with_sparse_source();
+        let mut route=engine.source_routes[3];
+        route.head_first_driver=1;route.head_second_driver=2;
+        route.head_mode=2; // ping-pong progresses 0,1,2,1... without a Field source
+        assert!(engine.source_route_set(&route.message(3)));
+        engine.source_position_inputs.local[3]=[Some(16383),Some(0)];
+        assert_eq!(ons(&tick(&mut engine)),vec![69,60,64]);
+        engine.source_position_inputs.local[3]=[None,None];
+        for _ in 1..48 {tick(&mut engine);}
+        assert_eq!(ons(&tick(&mut engine)),vec![67],"fallback resumes accepted rhythm sequence");
+        for _ in 49..96 {tick(&mut engine);}
+        assert_eq!(ons(&tick(&mut engine)),vec![69],"undriven reader reaches the far endpoint");
+        for _ in 97..144 {tick(&mut engine);}
+        assert_eq!(ons(&tick(&mut engine)),vec![60,64,67],"pingpong reverses at the boundary");
+    }
+    #[test]
+    fn source_driver_values_round_trip_and_reject_bad_optional_messages() {
+        let mut engine=engine_with_sparse_source();
+        let mut route=engine.source_routes[3];
+        route.head_first_driver=3;
+        route.head_second_driver=18;
+        assert!(engine.source_route_set(&route.message(3)));
+        assert_eq!(route.message(3).split_whitespace().count(),32);
+        let saved=crate::persist::serialize(&engine);
+        let mut restored=Engine::new(48000,12000);
+        assert!(crate::persist::load(&mut restored,&saved));
+        assert_eq!(restored.source_routes[3],route);
+        let unchanged=engine.source_routes;
+        let mut fields=route.message(3).split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+        for (index,invalid) in [(30,"21"),(31,"-1")] {
+            let original=fields[index].clone();
+            fields[index]=invalid.to_owned();
+            assert!(!engine.source_route_set(&fields.join(" ")));
+            fields[index]=original;
+        }
+        fields.pop();
+        assert!(!engine.source_route_set(&fields.join(" ")));
+        assert_eq!(engine.source_routes,unchanged);
+        // Legacy Event Heads with 30 fields and earlier 7-field routes preserve
+        // their exact serialization and disabled position-driver defaults.
+        assert!(engine.source_route_set("3 1 1 0 2 0 3"));
+        assert_eq!(engine.source_routes[3].head_first_driver,0);
+        assert_eq!(engine.source_routes[3].head_second_driver,0);
+        assert_eq!(engine.source_routes[3].message(3).split_whitespace().count(),30);
+        assert!(engine.source_route_set("3 1 1 0 2 0 0"));
+        assert_eq!(engine.source_routes[3].message(3).split_whitespace().count(),19);
+    }
+    #[test]
+    fn record_head_motion_samples_only_accepted_attacks_and_replays_exact_midi_gates() {
+        for radius in [0,2] {
+            check_head_motion_replay(radius);
+        }
+    }
+    fn check_head_motion_replay(radius:u8) {
+        use crate::shared_context::Value;
+        let mut engine=engine_with_sparse_source();
+        let mut route=engine.source_routes[3];
+        route.head_capture=true;
+        route.head_spray=radius;route.head_seed=if radius==0 {0} else {41};
+        route.head_first_driver=3;route.head_second_driver=4;
+        assert!(engine.source_route_set(&route.message(3)));
+        assert_eq!(route.message(3).split_whitespace().count(),if radius==0 {33} else {35});
+        engine.recording=true;engine.rec_track=3;
+        let mut original=Vec::new();
+        for position in 0..384 {
+            let first=match position / 48 % 3 {0=>0,1=>16383,_=>8192};
+            let second=match position / 48 % 3 {0=>16383,1=>0,_=>8192};
+            engine.source_position_inputs.field[0]=Some(first);
+            engine.source_position_inputs.field[1]=Some(second);
+            let output=tick(&mut engine);
+            for event in output {
+                if matches!(event,OutEvent::NoteOn{track:3,..}|OutEvent::NoteOff{track:3,..}) {
+                    original.push((position,event));
+                }
+            }
+        }
+        assert!(!original.is_empty());
+        assert!(!original.iter().any(|(_,event)|matches!(event,
+            OutEvent::NoteOn{pitch:30,..})),"opted-in Record never doubles Own playback");
+        let events=engine.tracks[3].clips[0].shared_events.iter().filter(|event|event.kind==3).copied().collect::<Vec<_>>();
+        assert_eq!(events.len(),8,"only the eight accepted 1/8-note attacks were captured");
+        assert_eq!(events[0].tick,0);
+        assert_eq!(events[0].value,Value{on:true,a:0,b:16383,c:0});
+        assert_eq!(events[1].tick,48);
+        assert_eq!(events[1].value,Value{on:true,a:16383,b:0,c:0});
+        assert!(events.iter().all(|event|event.tick%48==0));
+        let saved=crate::persist::serialize(&engine);
+        let mut replay=Engine::new(48000,12000);
+        assert!(crate::persist::load(&mut replay,&saved));
+        assert_eq!(replay.tracks[3].clips[0].shared_events,engine.tracks[3].clips[0].shared_events);
+        assert_eq!(replay.source_routes[3],route);
+        replay.recording=false;replay.playing=true;
+        for track in [1,2,3]{
+            replay.tracks[track].playing_slot=Some(0);
+            replay.tracks[track].pos_tick=0;
+            replay.tracks[track].cycle=0;
+            replay.tracks[track].clips[0].release_pass_flags();
+        }
+        route.head_capture=false;
+        route.head_first_driver=19;route.head_second_driver=20;
+        assert!(replay.source_route_set(&route.message(3)));
+        assert_eq!(route.message(3).split_whitespace().count(),if radius==0 {32} else {35});
+        let mut playback=Vec::new();
+        for position in 0..384 {
+            // Observed live channels can disappear: recorded clip events
+            // must still replay deterministically at accepted donor attacks.
+            replay.source_position_inputs.field[0]=None;
+            replay.source_position_inputs.field[1]=None;
+            for event in tick(&mut replay) {
+                if matches!(event,OutEvent::NoteOn{track:3,..}|OutEvent::NoteOff{track:3,..}) {
+                    playback.push((position,event));
+                }
+            }
+        }
+        assert_eq!(playback,original,"onsets and all note-off gates match the recorded live heads");
+    }
+    #[test]
+    fn capture_is_opt_in_independent_and_bounded_and_never_advances_at_idle() {
+        let mut engine=engine_with_sparse_source();
+        let mut route=engine.source_routes[3];
+        route.head_capture=true;route.head_first_driver=3;route.head_second_driver=4;
+        assert!(engine.source_route_set(&route.message(3)));
+        engine.recording=true;engine.rec_track=3;
+        engine.source_position_inputs.field[0]=Some(4096);
+        engine.source_position_inputs.field[1]=Some(16383);
+        assert_eq!(ons(&tick(&mut engine)),vec![67,60,64]);
+        assert_eq!(engine.tracks[3].clips[0].shared_events.len(),1);
+        for _ in 1..48 {tick(&mut engine);}
+        assert_eq!(engine.tracks[3].clips[0].shared_events.len(),1,
+            "gesture movement and UI repaint do not record an idle event");
+        // Muted donor cannot create motion samples.
+        engine.tracks[2].muted=true;
+        for _ in 0..100 {tick(&mut engine);}
+        assert_eq!(engine.tracks[3].clips[0].shared_events.len(),1);
+        engine.tracks[2].muted=false;
+        assert_eq!(engine.tracks[1].clips[0].shared_events.len(),0,"pitch source untouched");
+        assert_eq!(engine.tracks[2].clips[0].shared_events.len(),0,"rhythm source untouched");
+        // Capture refuses self-sourcing (and unarmed legacy routes keep Own).
+        route.rhythm=Some(ClipRef{track:3,slot:0});
+        assert!(engine.source_route_set(&route.message(3)));
+        assert!(!engine.head_motion_capture_active(3));
+        let before=engine.tracks[3].clips[0].shared_events.len();
+        tick(&mut engine);
+        assert_eq!(engine.tracks[3].clips[0].shared_events.len(),before);
+        // A recorded head driver must not write back onto itself.
+        route.rhythm=Some(ClipRef{track:2,slot:0});
+        route.head_first_driver=19;
+        assert!(engine.source_route_set(&route.message(3)));
+        assert!(!engine.head_motion_capture_active(3));
+    }
+    #[test]
+    fn capture_route_undo_and_legacy_source_formats_are_unchanged() {
+        let mut engine=engine_with_sparse_source();let mut output=Vec::new();
+        let legacy=engine.source_routes[3].message(3);
+        assert_eq!(legacy.split_whitespace().count(),30);
+        let before=engine.undo_snapshot();
+        crate::command::apply_batch(&mut engine,"usnap 131 3",&mut output);
+        let mut route=engine.source_routes[3];
+        route.head_capture=true;route.head_first_driver=3;route.head_second_driver=4;
+        assert!(engine.source_route_set(&route.message(3)));
+        let full=route.message(3);assert_eq!(full.split_whitespace().count(),33);
+        let mut parts=full.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+        parts[32]="2".into();assert!(!engine.source_route_set(&parts.join(" ")));
+        parts[32]="1".into();parts[30]="21".into();
+        assert!(!engine.source_route_set(&parts.join(" ")));
+        parts[30]="3".into();parts.pop();
+        assert!(engine.source_route_set(&parts.join(" ")));
+        assert!(!engine.source_routes[3].head_capture);
+        assert_eq!(engine.source_routes[3].message(3).split_whitespace().count(),32);
+        assert!(engine.source_route_set(&full));
+        crate::command::apply_batch(&mut engine,"ucommit 131",&mut output);
+        crate::command::apply_batch(&mut engine,"uswap 131 132",&mut output);
+        assert_eq!(engine.undo_snapshot(),before);
+        assert!(engine.source_route_set(&legacy));
+        assert!(!engine.source_routes[3].head_capture);
+    }
+    #[test]
+    fn spray_wire_rejects_partial_and_out_of_range_updates_atomically() {
+        let mut engine=engine_with_sparse_source();
+        let mut route=engine.source_routes[3];
+        route.head_seed=127;
+        assert!(route.head_spray_at(3,0,123).is_none(),"zero radius bypasses the draw");
+        route.head_spray=8;
+        let wire=route.message(3);
+        assert!(engine.source_route_set(&wire));
+        assert_eq!(engine.source_routes[3],route);
+        let prefix=wire.rsplitn(3,' ').last().unwrap();
+        for invalid in ["1","-1 0","9 0","2 -1","2 128","2 3 4"] {
+            assert!(!engine.source_route_set(&format!("{prefix} {invalid}")));
+            assert_eq!(engine.source_routes[3],route);
+        }
+    }
+    #[test]
+    fn source_reorder_and_follower_pitch_mapping_keep_rhythm_independence() {
+        let mut engine=engine_with_sparse_source();
+        let source=engine.tracks[1].clips[0].notes.clone();
+        engine.tracks[1].clips[0].notes.reverse();
+        for note in &mut engine.tracks[1].clips[0].notes {
+            note.input_key=crate::follower_input::InputKey::new(0,1);
+        }
+        engine.follower_inputs[3]=crate::follower_input::InputKey::new(2,1);
+        let mut pitches=ons(&tick(&mut engine));pitches.sort_unstable();
+        assert_eq!(pitches,vec![62,66,71],"chord voices need not keep storage order");
+        assert_eq!(engine.tracks[1].clips[0].notes.len(),source.len());
+        let mut route=engine.source_routes[3];
+        route.rhythm=Some(ClipRef{track:2,slot:0});
+        assert_eq!(route.alignment,Alignment::EventHeads);
     }
 }

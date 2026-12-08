@@ -43,7 +43,7 @@
     "key": "content_map",
     "default": 0,
     "min": 0,
-    "max": 9,
+    "max": 10,
     "options": [
       "Chord",
       "135",
@@ -54,7 +54,8 @@
       "Non-Avoid",
       "Raised-Avoid",
       "Scale",
-      "Free"
+      "Free",
+      "Chord Strings"
     ]
   },
   {
@@ -302,10 +303,11 @@
     "key": "retrigger_held",
     "default": 0,
     "min": 0,
-    "max": 1,
+    "max": 2,
     "options": [
       "Off",
-      "On"
+      "On",
+      "Preserve Common"
     ]
   },
   {

@@ -49,16 +49,30 @@ try{
  await panel.getByRole('button',{name:'Hold cloud',exact:true}).click();
  await until(async()=>JSON.parse(await __wasmRead('cloud_ui_state')).holding===true);
  await panel.getByRole('button',{name:'Release cloud',exact:true}).waitFor();
+ await panel.getByRole('slider',{name:'Move held cloud X',exact:true}).fill('129');
+ await panel.getByRole('slider',{name:'Move held cloud Y',exact:true}).fill('-1');
+ await until(async()=>(await __wasmRead('cloud_hold_state_3')).startsWith('ch2|1|129|-1|0|'));
  await panel.getByRole('combobox',{name:'Follower actor'}).selectOption('Comp');
  await until(async()=>JSON.parse(await __wasmRead('cloud_ui_state')).track===2);
  await page.waitForTimeout(5000); // More than both contact leases and the four-beat trail at 120 BPM.
  assert.equal(await page.evaluate(()=>__wasmRead('cloud_hold_3')),'1');
  assert.equal(await page.evaluate(()=>__wasmRead('cloud_hold_2')),'0','Hold belongs to the captured actor');
+ assert.match(await page.evaluate(()=>__wasmRead('cloud_hold_state_3')),/^ch2\|1\|129\|-1\|0\|[1-9]\d*$/,'movement stays with the captured actor');
  const heldView=(await page.evaluate(()=>__wasmRead('cloud_view_3'))).split('|');
  assert.equal(heldView[1],'','held clouds never synthesize green finger contacts');assert(heldView[2].length>0&&heldView[3].length>0);
  assert.equal(await page.evaluate(()=>__wasmRead('persistent_state')),before,'Hold is a transient audition until Record');
  await panel.getByRole('combobox',{name:'Follower actor'}).selectOption('Melody');
  await panel.getByRole('button',{name:'Release cloud',exact:true}).waitFor();
+ await panel.getByRole('combobox',{name:'Cloud field touch mode'}).selectOption('move');
+ await canvas.scrollIntoViewIfNeeded();const dragBounds=await canvas.boundingBox();
+ const dragPoints=[{id:11,x:dragBounds.x+dragBounds.width*.3,y:dragBounds.y+dragBounds.height*.5,force:.5},{id:12,x:dragBounds.x+dragBounds.width*.6,y:dragBounds.y+dragBounds.height*.5,force:.7}];
+ await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:dragPoints});
+ await client.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:dragPoints.map(point=>({...point,x:point.x+20,y:point.y-10}))});
+ await until(async()=>{const values=(await __wasmRead('cloud_hold_state_3')).split('|').map(Number);return values[2]>129&&values[3]>-1;});
+ assert.equal((await page.evaluate(()=>__wasmRead('cloud_view_3'))).split('|')[1],'','moving a held cloud does not emit new finger notes');
+ await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await panel.getByRole('button',{name:'Center held cloud',exact:true}).click();
+ await until(async()=>(await __wasmRead('cloud_hold_state_3')).startsWith('ch2|1|0|0|0|'));
  assert.equal(await canvas.evaluate(element=>{
   const pixels=element.getContext('2d').getImageData(0,0,element.width,element.height).data;
   for(let offset=0;offset<pixels.length;offset+=4)if(pixels[offset+1]>90&&pixels[offset+1]>pixels[offset]*1.4&&pixels[offset+1]>pixels[offset+2]*1.1)return true;
@@ -74,6 +88,8 @@ try{
  await panel.getByRole('combobox',{name:'Cloud field boundary'}).selectOption('Wrap');
  await panel.getByRole('combobox',{name:'Cloud field activity'}).selectOption('Rate');
  await until(async()=>{const state=JSON.parse(await __wasmRead('cloud_ui_state'));return state.axes==='Pitch / Activity'&&state.edge==='Wrap'&&state.activity==='Rate';});
+ await panel.getByRole('combobox',{name:'Cloud pressure target',exact:true}).selectOption('Rate');
+ await until(async()=>JSON.parse(await __wasmRead('cloud_ui_state')).pressureResponse.target==='Rate');
  await panel.getByRole('button',{name:'Record',exact:true}).click();
  await until(async()=>(await __wasmRead('status')).includes('rec=1'));
  await panel.getByRole('button',{name:'Stop recording',exact:true}).waitFor();
@@ -91,7 +107,7 @@ try{
  await client.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:recordingPoints.map((point,index)=>({...point,x:recordingBounds.x+recordingBounds.width*(index===0?.15:.3)}))});
  await page.waitForFunction(()=>window.cloudMoveSeen);
  await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
- await until(async()=>[...(await __wasmRead('persistent_state')).matchAll(/^cp1 3 0 (-?\d+),(\d+),(\d+),(\d+),1(,14)?$/gm)].some(match=>{const scale=match[5]?129:1;return Math.abs(Number(match[2])/scale-89)<=1&&Number(match[3])/scale>20&&Number(match[3])/scale<107;}));
+ await until(async()=>[...(await __wasmRead('persistent_state')).matchAll(/^cp1 3 0 (-?\d+),(\d+),(\d+),(\d+),1(,14),4$/gm)].some(match=>{const scale=match[5]?129:1;return Math.abs(Number(match[2])/scale-89)<=1&&Number(match[3])/scale>20&&Number(match[3])/scale<107;}));
  const otherSource=await page.evaluate(async()=>(await __wasmRead('generator_info_2')).split('|').slice(0,3));
  await panel.getByRole('combobox',{name:'Follower actor'}).selectOption('Comp');
  await until(async()=>{const state=JSON.parse(await __wasmRead('cloud_ui_state'));return state.track===2&&!state.cloud&&state.transport.track===3&&state.transport.phase==='recording';});
@@ -109,10 +125,12 @@ try{
  await until(async()=>(await __wasmRead('status')).includes('play=0'));
  const saved=await page.evaluate(()=>__wasmRead('persistent_state'));
  assert.match(saved,/cg1 3 0 18 /);assert.match(saved,/cp1 3 0 /);assert.match(saved,/generator:density/);
- assert.match(saved,/^cp1 3 0 .*?,14$/m,'recorded touch retains high-resolution coordinates');
- const deposits=[...saved.matchAll(/^cp1 3 0 (-?\d+),(\d+),(\d+),(\d+),1(,14)?$/gm)].map(match=>match.slice(1,5).map((value,index)=>Number(value)/(index===1||index===2?(match[5]?129:1):1)));
+ assert.match(saved,/^cp1 3 0 .*?,14,4$/m,'recorded touch retains high-resolution coordinates');
+ const deposits=[...saved.matchAll(/^cp1 3 0 (-?\d+),(\d+),(\d+),(\d+),1(,14),4$/gm)].map(match=>match.slice(1,5).map((value,index)=>Number(value)/(index===1||index===2?(match[5]?129:1):1)));
  assert(deposits.some(([,activity,pitch])=>Math.abs(pitch-108)<=1&&Math.abs(activity-89)<=1),'recorded field retains rate behavior with horizontal pitch and vertical rate');
  assert(deposits.some(([,activity,pitch])=>Math.abs(activity-89)<=1&&pitch>20&&pitch<107),'fast swipes persist intermediate cloud deposits after finger release');
+ await panel.getByRole('combobox',{name:'Cloud pressure target',exact:true}).selectOption('Probability');
+ await until(async()=>JSON.parse(await __wasmRead('cloud_ui_state')).pressureResponse.target==='Probability');
  await panel.getByRole('combobox',{name:'Cloud field axes'}).selectOption('pitch-y');
  await panel.getByRole('combobox',{name:'Cloud field activity'}).selectOption('Probability');
  await until(async()=>{const state=JSON.parse(await __wasmRead('cloud_ui_state'));return state.axes==='Activity / Pitch'&&state.activity==='Probability';});
@@ -126,7 +144,7 @@ try{
  await page.locator('#sessions').evaluate(element=>element.open=true);await page.locator('#session-save').click();
  await page.waitForFunction(()=>document.querySelector('#session-status').textContent.includes('Saved'));
  await page.reload();await page.waitForFunction(()=>document.querySelector('#session-status').textContent.includes('restored'));
- await until(async()=>{try{const state=JSON.parse(await __wasmRead('cloud_ui_state'));return state.axes==='Pitch / Activity'&&state.activity==='Rate';}catch{return false;}});
+ await until(async()=>{try{const state=JSON.parse(await __wasmRead('cloud_ui_state'));return state.axes==='Pitch / Activity'&&state.activity==='Rate'&&state.pressureResponse.target==='Probability';}catch{return false;}});
  assert.equal(await page.evaluate(()=>__wasmRead('persistent_state')),saved);assert.deepEqual(errors,[]);
  // Generator browsing restores its default actor independently of saved clips.
  await panel.getByRole('combobox',{name:'Follower actor'}).selectOption('Melody');

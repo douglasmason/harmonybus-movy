@@ -1,5 +1,6 @@
 /** Shared actor browser and temporary performance source; Record owns persistence. */
 import styles from './generator-styles.json';
+import {mapCloudPressure,cloudPressureTarget} from './cloud-pressure.js';
 import {userParts,isGeneratorPart,userPartLabel,partLibraryRevision,type PartKind} from './part-storage.js';
 import {portFor} from '../track/registry.js';
 import {seqCmd,seqCmdFlush,engineReady,engineGeneration} from './engine.js';
@@ -231,7 +232,7 @@ export function generatorWrite(key:string,value:string,track:number):boolean|nul
  else if(field==='style'){const index=styles.findIndex(style=>style.actor===selectedActor&&style.name===value&&style.family===styles[current.config[0]].family&&(current.genre==='All'||style.genres.includes(current.genre)));if(index<0)return false;next[0]=index;}
  else if(field==='source_style'){const index=styles.findIndex(style=>style.actor===selectedActor&&style.name===value);if(index<0)return false;next[0]=index;}
  else if(field==='complexity'||field==='intensity'){const number=Number(value);if(!Number.isFinite(number))return false;next[field==='complexity'?1:2]=Math.round(Math.max(0,Math.min(100,number))*127/100);}
- else if(field==='seed'){if(recorded){seqToast('Seed fixed for recorded clips');return false;}if(recordingTarget()===track){seqToast('Seed locked during recording');return false;}const number=Number(value);if(!Number.isFinite(number))return false;next[3]=Math.max(1,Math.min(65535,Math.round(number)));}
+ else if(field==='seed'){if(recordingTarget()===track){seqToast('Seed locked during recording');return false;}const number=Number(value);if(!Number.isFinite(number))return false;next[3]=Math.max(1,Math.min(65535,Math.round(number)));}
  else return true;
  if(sourceKind(current.config[0])!=='Authored'&&['source_style','style','family'].includes(field)&&next[0]===current.config[0])return true;
  if(generatorEuclidean(track)&&field==='complexity')return false;
@@ -291,11 +292,32 @@ function ensureGenerator(track:number):boolean {
  return info(track)[0]==='Recorded'?preview(track,Number(info(track)[1])):send(track);
 }
 export function generatorCloudContact(track:number,id:number,x:number,y:number,pressure:number,start=true,activity='Probability',flush=true,precise=false):void {
- if(!engineReady()||pressure>0&&(start?!generatorEnsureCloud(track):!active(track)))return;
- seqCmd(`gcloud ${track} ${precise?(start?'touch14 ':'move14 '):(start?'':'move ')}${id} ${Math.round(x)} ${Math.round(y)} ${Math.round(pressure)}${activity==='Rate'?' 1':''}`);if(flush)seqCmdFlush();
+ if(!Number.isFinite(pressure)||pressure<0||pressure>127||!engineReady()||pressure>0&&(start?!generatorEnsureCloud(track):!active(track)))return;
+ pressure=mapCloudPressure(pressure);
+ const target=cloudPressureTarget();
+ seqCmd(`gcloud ${track} ${precise?(start?'touch14 ':'move14 '):(start?'':'move ')}${id} ${Math.round(x)} ${Math.round(y)} ${Math.round(pressure)}${target?` ${activity==='Rate'?1:0} ${target}`:activity==='Rate'?' 1':''}`);if(flush)seqCmdFlush();
 }
 export function generatorCloudSnapshot(track=selectedTrack):string {return String(host_module_get_param('cloud_view_'+track)??'');}
 export function generatorCloudHeld(track=selectedTrack):boolean {return engineReady()&&String(host_module_get_param('cloud_hold_'+track))==='1';}
+export type CloudHoldState={holding:boolean;x:number;y:number;wrap:boolean;capture:number};
+export function generatorCloudHoldState(track=selectedTrack):CloudHoldState|null {
+ if(!engineReady())return null;
+ const fields=String(host_module_get_param('cloud_hold_state_'+track)??'').split('|'),values=fields.slice(1).map(Number);
+ if(fields.length!==6||fields[0]!=='ch2'||values[4]<0||values[4]>4294967295||fields.slice(1).some(value=>!value.trim())||!values.every(Number.isInteger)||![0,1].includes(values[0])||![0,1].includes(values[3])||values.slice(1,3).some(value=>Math.abs(value)>16383))return null;
+ return {holding:values[0]===1,x:values[1],y:values[2],wrap:values[3]===1,capture:values[4]};
+}
+/** Relative edits execute in the engine, so rapid turns never reuse an old UI reply. */
+export function generatorCloudShift(axis:'x'|'y',value:number,relative:boolean,wrap:boolean,track=selectedTrack,capture?:number):boolean {
+ if(!engineReady()||!generatorCloud(track)||!Number.isInteger(value)||Math.abs(value)>16383)return false;
+ seqCmd(`gcloud ${track} ${capture===undefined?'':`bound ${capture} `}${relative?'shiftby':'shift'} ${axis} ${value} ${wrap?1:0}`);seqCmdFlush();return true;
+}
+export function generatorCloudCenter(track=selectedTrack,capture?:number):void {
+ if(!engineReady()||!generatorCloud(track))return;seqCmd(`gcloud ${track} ${capture===undefined?'':`bound ${capture} `}center`);seqCmdFlush();
+}
+export function generatorCloudShiftXY(x:number,y:number,wrap:boolean,track=selectedTrack,capture?:number):boolean {
+ if(!engineReady()||!generatorCloud(track)||![x,y].every(value=>Number.isInteger(value)&&Math.abs(value)<=16383))return false;
+ seqCmd(`gcloud ${track} ${capture===undefined?'':`bound ${capture} `}shiftxy ${x} ${y} ${wrap?1:0}`);seqCmdFlush();return true;
+}
 export function generatorCloudHold(enabled:boolean,track=selectedTrack):void {
  if(!engineReady()||enabled&&!generatorEnsureCloud(track))return;
  seqCmd(`gcloud ${track} hold ${enabled?1:0}`);seqCmdFlush();

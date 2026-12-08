@@ -44,6 +44,36 @@ fn load_kind(engine:&mut Engine,track:usize,kind:&str,choice:usize,out:&mut Vec<
     assert!(restored.recipe_edit_param(5,"travel_map","Closest Split"));
     assert!(!restored.recipe_edit_param(5,"travel_map","None"));
 }
+#[test]
+fn travis_pick_load_and_fill_preserve_the_alternating_thumb_and_pinches() {
+    let mut engine=Engine::new(48000,12000);
+    let mut events=Vec::new();
+    let choice=crate::part_catalog::NAMES.iter().position(|name|*name=="Travis-Pick-2b").unwrap();
+    load(&mut engine,2,choice,&mut events);
+    let original=engine.tracks[2].active().clone();
+    assert_eq!(original.length_steps,32);
+    let thumb:Vec<_>=original.notes.iter().filter(|note|note.pitch<=48)
+        .map(|note|(note.step,note.pitch)).collect();
+    assert_eq!(thumb,vec![(0,48),(4,43),(8,48),(12,43),(16,48),(20,43),(24,48),(28,43)]);
+    let pinches:Vec<_>=original.notes.windows(2).filter(|pair|pair[0].tick==pair[1].tick)
+        .map(|pair|{
+            assert!(pair[0].pitch<=48 && pair[1].pitch>=55 && pair[0].gate<pair[1].gate);
+            pair[0].step
+        }).collect();
+    assert_eq!(pinches,vec![0,8,16,28]);
+    assert!(original.notes.iter().all(|note|note.input_key.is_some() && !note.rendered));
+    let request=format!("16_{choice}_99_99_0_2");
+    let preview=engine.fill_preview(&request);
+    let (signature,_)=preview.split_once('|').unwrap();
+    let target=engine.fill_target("2_1");
+    apply_batch(&mut engine,&format!("clipfill 2 1 {target} {request} {signature} {} own",
+        Settings::comp().wire()),&mut events);
+    assert!(engine.part_result.starts_with("Filled"),"{}",engine.part_result);
+    let filled=&engine.tracks[2].clips[1];
+    assert_eq!(filled.notes,original.notes);
+    assert_eq!(filled.recipe,original.recipe);
+    assert_eq!(filled.length_steps,original.length_steps);
+}
 #[test] fn library_is_mapped_atomic_and_undoable(){
     let mut engine=Engine::new(48000,12000);let mut out=Vec::new();let before=engine.undo_snapshot();
     apply_batch(&mut engine,"usnap 1",&mut out);load(&mut engine,2,1,&mut out);apply_batch(&mut engine,"ucommit 1",&mut out);

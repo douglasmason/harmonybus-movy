@@ -13,6 +13,22 @@ async function connect(port){const socket=new WebSocket(`ws://127.0.0.1:${port}/
 async function request(socket,message){const response=once(socket,'message');socket.send(JSON.stringify(message));return JSON.parse(String((await response)[0]))}
 const surface=(serial,track,status,address,pitch,velocity)=>({type:'set_param',key:'overtake_dsp:surface_events',value:[serial,track,status,address,pitch,velocity,0,-1,0].join(',')});
 
+test('timed native steps advance the ordinary engine and bound the sample reply',async()=>{
+  const processor=new Processor(directory);
+  try {
+    const before=await processor.request('step',0);
+    for(const invalid of [0,129,'1.5','4oops']){
+      const reply=await processor.request('step_timed',invalid);
+      assert.equal(reply.ok,false);
+      assert.equal(reply.beat,before.beat);
+    }
+    const reply=await processor.request('step_timed',128);
+    assert.equal(reply.value.length,128);
+    assert(reply.value.every(duration=>Number.isFinite(duration)&&duration>=0));
+    assert(Math.abs(reply.beat-before.beat-128*128/44100*2)<1e-9);
+  }finally{processor.close();}
+});
+
 test('WebSocket commands match production native state and MIDI; disconnect releases holds',{timeout:30000},async()=>{
   const service=await startServer({port:0,realtime:false});const direct=new Processor(directory);const socket=await connect(service.port);
   try {
@@ -148,4 +164,71 @@ test('native Joint recording stores physical input and replays it; transport is 
     assert.match(response.params.status,/play=0 /,'controller disconnect stops transport');
     assert.match(response.params.status,/rec=0 /);
   } finally {socket.close();observer.close();await service.close();}
+});
+
+test('Chord Strings resolves actual surface input through the native chain and retains overlapping owners',async()=>{
+  const processor=new Processor(directory);
+  let serial=0;
+  const surfaceEvent=(track,status,address,pitch)=>processor.request('set','surface_events',
+    [++serial,track,status,address,pitch,status===128?0:96,0,-1,0].join(','));
+  const emitted=async()=> (await processor.request('step',32)).events
+    .filter(packet=>(packet[1]&15)===2).map(packet=>packet.slice(1,3));
+  try {
+    const actor='ch2:midi_fx1:';
+    for(const [key,value] of [['chord_mode','Off'],['arp_playback','Together'],['rhythm_gen_pattern','Off'],
+      ['content_map','Chord Strings'],['chord_form','Follow Detected'],['chord_inversion','Root'],
+      ['chord_register','0'],['boundary_buffer_ms','0 ms']])await processor.request('set',actor+key,value);
+    for(const pitch of [60,64,67,71])await surfaceEvent(0,144,pitch,pitch);
+    await processor.request('step',256);
+    assert.equal((await processor.request('get',actor+'chord_strings_view')).value,
+      'hs1,60,64,67,71,72,76,79,83,84,88,91,95,96,100,103,107');
+    for(let string=0;string<4;string++)await surfaceEvent(2,144,256+string,60+string);
+    assert.deepEqual(await emitted(),[60,64,67,71].map(pitch=>[146,pitch]));
+    // External keyboard holds the E string independently of the remote hand.
+    await surfaceEvent(2,144,128+61,61);
+    assert.deepEqual(await emitted(),[]);
+    for(let string=0;string<4;string++)await surfaceEvent(2,128,256+string,60+string);
+    assert.deepEqual(await emitted(),[60,67,71].map(pitch=>[130,pitch]));
+    await surfaceEvent(2,128,128+61,61);
+    assert.deepEqual(await emitted(),[[130,64]]);
+  }finally{processor.close();}
+});
+
+test('a physical pad and remote string share sound and the entire recorded duration',async()=>{
+  for(const first of ['pad','remote']){
+    const processor=new Processor(directory);
+    let serial=0;
+    const surface=(track,status,address,pitch,velocity)=>processor.request('set','surface_events',
+      [++serial,track,status,address,pitch,velocity,0,-1,0].join(','));
+    const gesture=async(owner,on)=>{
+      if(owner==='remote')await surface(2,on?144:128,257,61,on?96:0);
+      else{
+        await processor.request('midi',[on?144:128,68,on?99:0].join(','));
+        await processor.request('set','cmd',on?'non 2 61 99 68':'nof 2 61 68');
+      }
+    };
+    const render=async blocks=>(await processor.request('step',blocks)).events
+      .filter(packet=>(packet[1]&15)===2).map(packet=>[packet[1],packet[2]]);
+    try{
+      for(const [key,value] of [['content_map','Chord Strings'],['chord_form','Follow Detected'],
+        ['chord_inversion','Root'],['chord_register','0']])await processor.request('set','ch2:midi_fx1:'+key,value);
+      for(const pitch of [60,64,67,71])await surface(0,144,pitch,pitch,94);
+      await render(256);
+      await processor.request('set','padmap',[2,...Array(32).fill(61)].join(','));
+      await processor.request('set','cmd','jrec 4 4');
+      await render(1200);
+      const second=first==='pad'?'remote':'pad';
+      await gesture(first,true);assert.deepEqual(await render(32),[[146,64]]);
+      await gesture(second,true);assert.deepEqual(await render(32),[]);
+      await gesture(first,false);assert.deepEqual(await render(64),[]);
+      await gesture(second,false);assert.deepEqual(await render(1),[[130,64]]);
+      await processor.request('set','cmd','stop');
+      const clip=(await processor.request('get','persistent_state')).value.split('\n').find(row=>row.startsWith('cl 2 0 '));
+      const notes=clip.split(' ').slice(5);
+      assert.equal(notes.length,1,'record a single continuous gesture');
+      const [,duration,pitch,velocity]=notes[0].split(':').map(Number);
+      assert.equal(pitch,61);assert.equal(velocity,first==='pad'?99:96);
+      assert.equal(duration,72,'128 blocks at 44.1 kHz and 120 BPM after tick rounding');
+    }finally{processor.close();}
+  }
 });

@@ -7,10 +7,10 @@ def patch_clip_fill(root: Path) -> None:
     """Share onset selection with weaving and wire bounded preview/write commands."""
     assets: Path = Path(__file__).resolve().parents[1] / 'integration/clip-fill'
     core: Path = root / 'engine/crates/seq-core/src'
-    for filename in ['clip_fill.rs', 'clip_fill_tests.rs']:
+    for filename in ['clip_fill.rs', 'clip_fill_tests.rs', 'midi_grain.rs']:
         (core / filename).write_text((assets / filename).read_text())
     path: Path = core / 'lib.rs'
-    path.write_text(path.read_text()+'\npub mod clip_fill;\n#[cfg(test)] mod clip_fill_tests;\n')
+    path.write_text(path.read_text()+'\npub mod clip_fill;\npub mod midi_grain;\n#[cfg(test)] mod clip_fill_tests;\n')
     path = core / 'motif_load.rs'
     path.write_text(replace_once(path.read_text(),'fn fingerprint(', 'pub(crate) fn fingerprint('))
     path = core / 'engine.rs'
@@ -19,12 +19,18 @@ def patch_clip_fill(root: Path) -> None:
     source = replace_once(source, 'part_result:String::new(),', 'fill_library:Err("Select a saved style"),part_result:String::new(),')
     start: int = source.index('            let start=clip.loop_start_ticks();let end=clip.loop_end_ticks();', source.index('    fn source_attack('))
     end: int = source.index('            let Some(onset)=onset', start)
-    source = source[:start]+'''            let onset=crate::clip_fill::pitch_onset(clip,
-                (route.alignment!=crate::source_route::Alignment::Sequential).then_some(pitch_phase),cursor.onset);
+    source = source[:start]+'''            let onset=if route.alignment==crate::source_route::Alignment::EventHeads {
+                crate::midi_grain::live_next_onset(clip,cursor.onset)
+            } else {
+                crate::clip_fill::pitch_onset(clip,
+                    (route.alignment!=crate::source_route::Alignment::Sequential).then_some(pitch_phase),cursor.onset)
+            };
 '''+source[end:]
     path.write_text(source)
     path = core / 'command.rs'
     source = path.read_text().replace('| "pload"', '| "clipfill" | "pload"')
+    # Fill validates its source before editing. A recent rhythm reads the Capture ring itself.
+    source = replace_once(source, 'if clears_capture(verb) {', 'if clears_capture(verb) && verb != "clipfill" {')
     source = replace_once(source, '            let previous_drum_outputs=engine.drum_outputs;', '''            if verb=="filllibrary" {engine.fill_prepare_library(op);continue;}
             let previous_drum_outputs=engine.drum_outputs;''')
     source = replace_once(source,'        "pload" =>', '        "clipfill" => engine.fill_write(op,out),\n        "pload" =>')

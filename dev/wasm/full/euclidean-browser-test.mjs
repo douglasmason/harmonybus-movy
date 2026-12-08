@@ -54,6 +54,15 @@ try{
  await until(async()=>JSON.parse(await __wasmRead('cloud_ui_state')).canBake===true);
  await editor.getByRole('button',{name:'Bake clip',exact:true}).click();
  await until(async()=>!(await __wasmRead('persistent_state')).includes('cg1 2 0 '));
+ await page.getByRole('button',{name:'Chord harp',exact:true}).click();
+ const harp=page.locator('[data-editor-panel=harp]');
+ await harp.getByRole('button',{name:'Use Chord Strings'}).click();
+ await until(async()=>{
+  const state=JSON.parse(await __wasmRead('cloud_ui_state'));
+  return state.harp==='waiting'||state.harp.startsWith('hs1,');
+ });
+ assert.equal(await page.evaluate(()=>__wasmRead('ch2:midi_fx1:content_map')),'Chord Strings');
+ assert.equal(await page.evaluate(()=>__wasmRead('ch2:midi_fx1:chord_mode')),'Off');
  assert.deepEqual(errors,[]);
  console.log('Euclidean standalone: real touch rotation, temporary exploration, observed cursor, expression automation, cross-actor Record ownership, saved replay and Bake pass');
 }catch(error){if(page)console.error(await page.evaluate(async()=>({ui:await __wasmRead('cloud_ui_state'),status:await __wasmRead('status'),error:document.querySelector('#error')?.textContent})).catch(String));throw error;}

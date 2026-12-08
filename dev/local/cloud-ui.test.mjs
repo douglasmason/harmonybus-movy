@@ -37,20 +37,91 @@ try{
  await page.evaluate(()=>{window.savedView=window.view;window.view='cf1||64,64,127,0;65,65,127,2|';window.state.holding=true;});await page.waitForTimeout(100);
  assert.equal(await greenPixels(),0,'held clouds and the parked X/Y cursor cannot invent green contacts');
  await page.evaluate(()=>{window.view=window.savedView;window.state.holding=false;});await page.waitForTimeout(100);
+ await page.evaluate(()=>{
+  const root=document.querySelector('#cloud').shadowRoot,bounds=root.querySelector('canvas').getBoundingClientRect();
+  window.component.padGesture('down',{pointerId:902,clientX:bounds.left+1,clientY:bounds.top+1,pointerType:'pen',pressure:.5,preventDefault(){}},bounds);
+  window.sent=[];root.querySelector('[data-action=hold]').click();
+ });
+ assert.match((await page.evaluate(()=>window.sent)).at(-2),/^move 3 96 /,'Hold refreshes even a stationary contact before capture');
+ assert.equal((await page.evaluate(()=>window.sent)).at(-1),'hold 1');await page.evaluate(()=>window.component.release());
  await page.getByRole('button',{name:'Hold cloud',exact:true}).click();assert.equal((await page.evaluate(()=>window.sent)).at(-1),'hold 1');
  assert.equal(await page.getByRole('button',{name:'Hold cloud',exact:true}).getAttribute('aria-pressed'),'false','Hold waits for engine confirmation');
  await page.evaluate(()=>window.state.holding=true);await page.getByRole('button',{name:'Release cloud',exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Release cloud',exact:true}).getAttribute('aria-pressed'),'true');
+ const holdX=page.getByRole('slider',{name:'Move held cloud X',exact:true}),holdY=page.getByRole('slider',{name:'Move held cloud Y',exact:true});
+ assert(await holdX.isDisabled(),'older engines cannot advertise held motion');
+ await page.evaluate(()=>window.state.holdShift={capture:77,x:1,y:-1,wrap:false});await page.waitForTimeout(100);
+ assert.equal(await holdX.inputValue(),'1');assert.equal(await holdY.inputValue(),'-1');
+ await holdX.fill('8257');await holdY.fill('-16383');
+ assert((await page.evaluate(()=>window.sent)).includes('shift14 3 77 x 8257'));assert((await page.evaluate(()=>window.sent)).includes('shift14 3 77 y -16383'));
+ await page.getByRole('button',{name:'Center held cloud',exact:true}).click();assert.equal((await page.evaluate(()=>window.sent)).at(-1),'center 3 77');
+ // Preserve the pointer's original actor when a different surface changes focus.
+ await holdX.scrollIntoViewIfNeeded();const sliderBounds=await holdX.boundingBox();
+ await page.mouse.move(sliderBounds.x+sliderBounds.width/2,sliderBounds.y+sliderBounds.height/2);await page.mouse.down();
+ await page.evaluate(()=>{window.state.track=2;window.state.actor='Comp';window.sent=[];});await page.waitForTimeout(100);
+ await holdX.evaluate(input=>{input.value='7000';input.dispatchEvent(new Event('input',{bubbles:true}));});
+ assert(!(await page.evaluate(()=>window.sent)).some(command=>command.startsWith('shift14')),'an old slider gesture cannot move the newly selected actor');
+ await page.mouse.up();await page.evaluate(()=>{window.state.track=3;window.state.actor='Melody';window.state.holdShift={capture:77,x:0,y:0,wrap:false};});await page.waitForTimeout(100);
+ assert(await page.locator('[data-touch-mode] option[value=move]').evaluate(option=>option.disabled),'older hosts cannot advertise direct drag');
+ await page.evaluate(()=>{window.state.holdDrag=true;window.sent=[];});await page.waitForTimeout(100);
+ await page.getByRole('combobox',{name:'Cloud field touch mode'}).selectOption('move');
+ await page.evaluate(()=>{
+  const bounds={left:0,top:0,width:16383,height:16383};
+  const event=(id,x,y)=>({pointerId:id,clientX:x,clientY:y,pointerType:'touch',pressure:.5,preventDefault(){}});
+  window.dragBounds=bounds;window.dragEvent=event;
+  window.component.padGesture('down',event(501,100,100),bounds);
+  window.component.padGesture('down',event(502,200,200),bounds);
+ });assert.deepEqual(await page.evaluate(()=>window.sent),[],'touch and membership changes do not jump the shape');
+ await page.evaluate(()=>{
+  for(const [id,x,y] of [[501,102,98],[502,202,198]])window.component.padGesture('move',window.dragEvent(id,x,y),window.dragBounds);
+ });await page.waitForTimeout(100);
+ assert.deepEqual(await page.evaluate(()=>window.sent),['shiftxy14 3 77 2 2'],'two fingers translate by their average motion, not twice the displacement');
+ await page.evaluate(()=>window.component.padGesture('up',window.dragEvent(501,102,98),window.dragBounds));await page.waitForTimeout(100);
+ assert.deepEqual(await page.evaluate(()=>window.sent),['shiftxy14 3 77 2 2'],'lifting one finger does not move the shape');
+ await page.evaluate(()=>{
+  window.component.padGesture('move',window.dragEvent(502,203,197),window.dragBounds);
+  window.component.padGesture('up',window.dragEvent(502,203,197),window.dragBounds);
+ });assert.deepEqual(await page.evaluate(()=>window.sent),['shiftxy14 3 77 2 2','shiftxy14 3 77 1 1'],'last movement flushes on release with full 14-bit precision');
+ await page.evaluate(()=>{
+  window.component.padGesture('down',window.dragEvent(503,100,100),window.dragBounds);
+  window.state.track=2;window.state.actor='Comp';
+ });await page.waitForTimeout(100);const dragSent=await page.evaluate(()=>window.sent.length);
+ await page.evaluate(()=>window.component.padGesture('move',window.dragEvent(503,200,200),window.dragBounds));await page.waitForTimeout(100);
+ assert.equal(await page.evaluate(()=>window.sent.length),dragSent,'actor change cancels the drag without retargeting');
+ await page.evaluate(()=>{window.state.track=3;window.state.actor='Melody';});await page.waitForTimeout(100); // Capture changes can happen between UI polls without ever observing Hold Off.
+ await page.evaluate(()=>{
+  window.component.padGesture('down',window.dragEvent(504,100,100),window.dragBounds);
+  window.state.holdShift={capture:78,x:0,y:0,wrap:false};
+ });await page.waitForTimeout(100);const recaptureSent=await page.evaluate(()=>window.sent.length);
+ await page.evaluate(()=>window.component.padGesture('move',window.dragEvent(504,400,400),window.dragBounds));await page.waitForTimeout(100);
+ assert.equal(await page.evaluate(()=>window.sent.length),recaptureSent,'a held finger cannot move a replacement capture on the same actor');
+ await holdX.scrollIntoViewIfNeeded();const recaptureSlider=await holdX.boundingBox();
+ await page.mouse.move(recaptureSlider.x+recaptureSlider.width/2,recaptureSlider.y+recaptureSlider.height/2);await page.mouse.down();
+ await page.evaluate(()=>window.state.holdShift={capture:79,x:0,y:0,wrap:false});await page.waitForTimeout(100);
+ const sliderSent=await page.evaluate(()=>window.sent.length);
+ await holdX.evaluate(input=>{input.value='6000';input.dispatchEvent(new Event('input',{bubbles:true}));});
+ assert.equal(await page.evaluate(()=>window.sent.length),sliderSent,'slider ownership also belongs to the original capture');await page.mouse.up();
+
  await page.getByRole('button',{name:'Release cloud',exact:true}).click();assert.equal((await page.evaluate(()=>window.sent)).at(-1),'hold 0');
  await page.evaluate(()=>window.state.holding=false);await page.getByRole('button',{name:'Hold cloud',exact:true}).waitFor();
+ assert(await holdX.isDisabled());assert(await page.getByRole('button',{name:'Center held cloud',exact:true}).isDisabled());
  await page.getByRole('combobox',{name:'Cloud field boundary'}).selectOption('Wrap');await page.getByRole('button',{name:'Draw x positive'}).click();
  assert((await page.evaluate(()=>window.sent)).includes('edge Wrap'));assert((await page.evaluate(()=>window.sent)).includes('draw x 4'));
- await page.evaluate(()=>{window.state.drawBits=14;window.state.pressure=100;});await page.waitForTimeout(100);
+ await page.evaluate(()=>{window.state.drawBits=14;window.state.pressure=100;window.state.pressureResponse={target:'Velocity',curve:'Linear',reverse:false,low:1,high:127};});await page.waitForTimeout(100);
  await page.getByRole('combobox',{name:'Cloud drawing precision'}).selectOption('fine');
  await page.getByRole('button',{name:'Draw x positive'}).click();
  assert((await page.evaluate(()=>window.sent)).includes('drawfine x 1'));
  await page.getByRole('slider',{name:'Cloud draw pressure',exact:true}).fill('37');
  assert((await page.evaluate(()=>window.sent)).includes('pressure 37'));
+ assert(await page.locator('[data-response=target] option').filter({hasText:/^Rate$/}).evaluate(option=>option.disabled),'older hosts do not advertise rhythmic pressure');
+ await page.evaluate(()=>window.state.pressureTargets=['Velocity','Length','Spread','Probability','Rate']);await page.waitForTimeout(100);
+ await page.getByRole('combobox',{name:'Cloud pressure target',exact:true}).selectOption('Probability');
+ await page.getByRole('combobox',{name:'Cloud pressure target',exact:true}).selectOption('Rate');
+ await page.getByRole('combobox',{name:'Cloud pressure response',exact:true}).selectOption('Firm');
+ await page.getByRole('combobox',{name:'Cloud pressure direction',exact:true}).selectOption('Reverse');
+ await page.getByRole('spinbutton',{name:'Cloud pressure low',exact:true}).fill('20');await page.getByRole('spinbutton',{name:'Cloud pressure low',exact:true}).press('Tab');
+ for(const command of ['response target Probability','response target Rate','response curve Firm','response direction Reverse','response low 20'])assert((await page.evaluate(()=>window.sent)).includes(command));
+
  await page.getByRole('combobox',{name:'Cloud drawing precision'}).selectOption('coarse');
 
  await page.getByRole('combobox',{name:'Cloud field axes'}).selectOption('pitch-x');assert((await page.evaluate(()=>window.sent)).includes('axes pitch-x'));

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static double position;
 static int event_count, overflow;
@@ -31,6 +32,13 @@ static void advance(int blocks) {
         memset(output,0,sizeof(output)); api->render_block(instance,output,128);
         position += 128.0 / 44100.0 * 2.0;
     }
+}
+/* Only the explicit local benchmark command reads the wall clock. Include any
+ * OS descheduling during a render, as a missed device deadline would. */
+static uint64_t monotonic_ns(void) {
+    struct timespec stamp;
+    clock_gettime(CLOCK_MONOTONIC, &stamp);
+    return (uint64_t)stamp.tv_sec * 1000000000u + (uint64_t)stamp.tv_nsec;
 }
 static void quote(const char *value) {
     putchar('"');
@@ -80,10 +88,11 @@ int main(int count,char **arguments) {
     }
     advance(16); position=0;event_count=0;
     char line[16384];
+    uint64_t samples[128];
     while(fgets(line,sizeof(line),stdin)) {
         line[strcspn(line,"\r\n")]=0;
         char *argument=strchr(line,'\t');if(argument)*argument++=0;
-        int valid=1;
+        int valid=1, timed_blocks=0;
         if(!strcmp(line,"midi") && argument) {
             int status,note,velocity;char extra;
             if(sscanf(argument,"%d,%d,%d%c",&status,&note,&velocity,&extra)!=3 ||
@@ -91,10 +100,24 @@ int main(int count,char **arguments) {
             else { uint8_t message[]={(uint8_t)status,(uint8_t)note,(uint8_t)velocity}; api->on_midi(instance,message,3,0); }
         } else if(!strcmp(line,"set") && argument) {
             char *setting=strchr(argument,'\t');if(setting){*setting++=0;set(argument,setting);}else valid=0;
+        } else if(!strcmp(line,"step_timed") && argument) {
+            char *end;
+            long blocks=strtol(argument,&end,10);
+            if(*end||blocks<1||blocks>128)valid=0;
+            else for(;timed_blocks<blocks;timed_blocks++) {
+                uint64_t started=monotonic_ns();
+                advance(1);
+                samples[timed_blocks]=monotonic_ns()-started;
+            }
         } else if(!strcmp(line,"step") && argument) {int blocks=atoi(argument);if(blocks<0||blocks>4096)valid=0;else advance(blocks);}
         else if(strcmp(line,"snapshot") && strcmp(line,"get") && strcmp(line,"read_many"))valid=0;
         printf("{\"ok\":%s,\"beat\":%.12f,\"value\":",valid?"true":"false",position);
-        if(!strcmp(line,"read_many")) {
+        if(timed_blocks) {
+            putchar('[');
+            for(int block=0;block<timed_blocks;block++)
+                printf("%s%llu",block?",":"",(unsigned long long)samples[block]);
+            putchar(']');
+        } else if(!strcmp(line,"read_many")) {
             putchar('{');int first=1;char *key=argument?strtok(argument,","):NULL;
             while(key){if(!first)putchar(',');first=0;quote(key);putchar(':');param(key);key=strtok(NULL,",");}putchar('}');
         } else if(!strcmp(line,"get")&&argument)param(argument);else if(!strcmp(line,"snapshot"))snapshot();else printf("null");

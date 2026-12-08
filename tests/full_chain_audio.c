@@ -16,6 +16,7 @@ static unsigned routed_channel_on[16];
 static int source_velocity_check;
 static int drum_output_check;
 static int drum_clip_capture,drum_clip_packet_count,drum_clip_packets[128][3];
+static int velocity_channel_filter=-1;
 static int capture_source_velocity,source_velocity_count,source_velocities[16];
 static int capture_edges,edge_count,edges[128];
 static int move_play_presses,move_play_releases;
@@ -45,7 +46,8 @@ static int send_packet(const uint8_t *packet,int length){
         assert((packet[1]&15)==0);assert(packet[2]==38);
         if((packet[1]&0xf0)==0x90&&packet[3])assert(packet[3]==101);
     }
-    if(capture_source_velocity&&(packet[1]&0xf0)==0x90&&packet[3]){
+    if(capture_source_velocity&&(packet[1]&0xf0)==0x90&&packet[3]
+       && (velocity_channel_filter<0||(packet[1]&15)==velocity_channel_filter)){
         assert(source_velocity_count<16);source_velocities[source_velocity_count++]=packet[3];
     }
     if(capture_edges&&((packet[1]&0xf0)==0x90||(packet[1]&0xf0)==0x80)){
@@ -90,6 +92,54 @@ static void field_status_is(const char *expected){
     }
     assert(!strcmp(text,expected));
 }
+#ifdef HB_TEST_CLOUD_OPERATION
+static void test_cloud_operation(void){
+    set("cmd","stop");render(16);
+    set("ch2:midi_fx1:performance_reset","1");set("ch2:midi_fx1:motion_operation_1","Cloud Hold");
+    set("cmd","gexplore 2 16 127 96 71 0 127 50 64 80 64 100");render(16);
+    set("ch2:midi_fx1:motion_gesture_1","Knob,1000");set("ch2:midi_fx1:motion_gesture_1","Up,40,1040");render(16);
+    assert(field_get("cloud_hold_2")==0);
+    set("cmd","gcloud 2 touch14 96 8193 10001 100");render(16);assert(field_get("cloud_hold_2")==1);
+    set("cmd","gcloud 2 touch14 113 8194 10002 100;gcloud 2 touch14 96 8193 10001 0");render(16);assert(field_get("cloud_hold_2")==1);
+    set("cmd","gcloud 2 touch14 113 8194 10002 0");render(16);assert(field_get("cloud_hold_2")==0);
+    set("ch2:midi_fx1:motion_gesture_1","LatchOn");render(16);assert(field_get("cloud_hold_2")==1);
+    set("cmd","gcloud 2 hold 1;gcloud 2 shiftxy 1 2 0");set("ch2:midi_fx1:motion_gesture_1","LatchOff");render(16);assert(field_get("cloud_hold_2")==1);
+    char state[128];assert(api->get_param(instance,"cloud_hold_state_2",state,sizeof(state))>0);unsigned int capture=0;char extra=0;assert(sscanf(state,"ch2|1|1|2|0|%u%c",&capture,&extra)==1&&capture>0);
+    set("cmd","gcloud 2 hold 0");render(16);assert(field_get("cloud_hold_2")==0);
+    set("ch2:midi_fx1:motion_gesture_1","LatchOn");render(16);set("cmd","gcloud 2 clear");render(16);assert(field_get("cloud_hold_2")==0);
+    set("cmd","gcloud 2 touch14 96 8193 10001 100");render(16);assert(field_get("cloud_hold_2")==0);
+    set("cmd","gexplore 2 off;stop");render(16);set("ch2:midi_fx1:motion_operation_1","Off");
+    puts("Cloud Hold operation: production bridge, overlap, latch, manual owner, precise movement, clear cancellation pass");
+}
+#endif
+
+#ifdef HB_TEST_CLOUD_SHIFT
+static void cloud_text_is(const char *key,const char *expected){char value[128];assert(api->get_param(instance,key,value,sizeof(value))>0);if(strcmp(value,expected))fprintf(stderr,"%s: %s != %s\n",key,value,expected);assert(!strcmp(value,expected));}
+static unsigned cloud_capture_is(int horizontal,int vertical){
+    char state[128],extra;int holding=0,actual_x=0,actual_y=0,wrap=0;unsigned capture=0;
+    assert(api->get_param(instance,"cloud_hold_state_2",state,sizeof(state))>0);
+    assert(sscanf(state,"ch2|%d|%d|%d|%d|%u%c",&holding,&actual_x,&actual_y,&wrap,&capture,&extra)==5);
+    assert(holding==1&&actual_x==horizontal&&actual_y==vertical&&wrap==0&&capture>0);return capture;
+}
+static void test_cloud_shift(void){
+    set("cmd","stop");render(16);set("ch2:midi_fx1:performance_reset","1");
+    set("cmd","gexplore 2 16 127 96 71 0 127 50 64 80 64 100;gcloud 2 touch14 96 8193 10001 100;gcloud 2 hold 1;gcloud 2 touch14 96 8193 10001 0;gcloud 2 shiftxy 1 0 0");render(16);
+    set("cmd","play");render(16);
+    set("ch2:midi_fx1:motion_operation_2","Cloud Shift X");set("ch2:midi_fx1:motion_control_2","25");
+    set("ch2:midi_fx1:motion_operation_3","Cloud Shift Y");set("ch2:midi_fx1:motion_control_3","-25");
+    set("ch2:midi_fx1:motion_gesture_2","LatchOn");set("ch2:midi_fx1:motion_gesture_3","LatchOn");render(16);
+    cloud_text_is("cloud_operation_shift_2","4096,-4096");unsigned capture=cloud_capture_is(1,0);
+    render(128);char view[32768];api->get_param(instance,"cloud_view_2",view,sizeof(view));if(!strstr(view,"12290,5905,"))fprintf(stderr,"SHIFT VIEW %s\n",view);assert(strstr(view,"12290,5905,"));
+    char move[128];snprintf(move,sizeof(move),"gcloud 2 bound %u shiftxy 2 3 0",capture);set("cmd",move);set("ch2:midi_fx1:motion_gesture_2","LatchOff");render(16);
+    cloud_text_is("cloud_operation_shift_2","0,-4096");assert(cloud_capture_is(3,3)==capture);
+    set("ch2:midi_fx1:motion_gesture_3","LatchOff");render(16);cloud_text_is("cloud_operation_shift_2","0,0");assert(field_get("cloud_hold_2")==1);
+    set("ch2:midi_fx1:motion_gesture_2","LatchOn");render(16);set("ch2:midi_fx1:bypassed","1");render(16);cloud_text_is("cloud_operation_shift_2","0,0");assert(field_get("cloud_hold_2")==1);
+    set("ch2:midi_fx1:bypassed","0");render(16);cloud_text_is("cloud_operation_shift_2","0,0");
+    set("cmd","gexplore 2 off;stop");render(16);set("ch2:midi_fx1:motion_operation_2","Off");set("ch2:midi_fx1:motion_operation_3","Off");
+    puts("Cloud Shift: production bridge, precise emitted points, reversible XY, manual edits and bypass cancellation pass");
+}
+#endif
+
 static void test_field_lfos(void){
     set("cmd","stop");render(16);
     assert(field_get("ch0:lfo1:field_source_version")==1);
@@ -133,6 +183,19 @@ static void test_field_lfos(void){
     set("ch0:lfo1:enabled","0");
     set("ch0:lfo1:shape","0");set("ch0:lfo2:shape","0");render(16);
     assert(field_get("ch0:lfo1:shape")==0&&field_get("ch0:synth:cutoff:effective")==20);
+#ifdef HB_TEST_FIELD_OPERATIONS
+    set("ch0:midi_fx1:field_outputs","fo1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1");
+    set("ch0:midi_fx1:motion_operation_1","Field Output");set("ch0:midi_fx1:motion_control_1","100");
+    set("ch0:midi_fx1:motion_gesture_1","LatchOn");
+    set("ch0:lfo1:shape","6");set("ch0:lfo1:enabled","1");render(16);
+    assert(field_get("ch0:synth:cutoff")==20&&field_get("ch0:synth:cutoff:effective")>50);
+    set("ch0:synth:cutoff","30");set("ch0:midi_fx1:motion_control_1","50");render(16);
+    assert(field_get("ch0:synth:cutoff")==30&&field_get("ch0:synth:cutoff:effective")==30);
+    set("ch0:midi_fx1:motion_gesture_1","LatchOff");set("ch0:lfo1:enabled","0");set("ch0:lfo1:shape","0");render(16);
+    assert(field_get("ch0:synth:cutoff:effective")==30);
+    set("ch0:midi_fx1:motion_operation_1","Off");set("ch0:synth:cutoff","20");
+    puts("Field operation: shared latch drives stock synth modulation and preserves base edits");
+#endif
     puts("Field LFOs: real Movy source selection, two routes, bypass/resume, save/restore and stock waveform return pass");
 }
 
@@ -218,6 +281,20 @@ static void test_chord_spread(void){
     assert(sent_on==10&&sent_off==7);
 #else
     assert(sent_on==7&&sent_off==4);
+#endif
+#ifdef HB_TEST_VOICING_ROTATE
+    int before_rotation_on=sent_on,before_rotation_off=sent_off;
+    set("ch0:midi_fx1:motion_operation_1","Voicing Rotate");set("ch0:midi_fx1:motion_control_1","1");
+    set("ch0:midi_fx1:motion_hold_1","On");render(16);
+    assert(field_get("ch0:synth:held_60")==0&&field_get("ch0:synth:held_64")==1&&field_get("ch0:synth:held_67")==1&&field_get("ch0:synth:held_72")==1);
+    assert(sent_on==before_rotation_on+1&&sent_off==before_rotation_off+1);
+    set("ch0:midi_fx1:motion_control_1","-1");render(16);
+    assert(field_get("ch0:synth:held_55")==1&&field_get("ch0:synth:held_60")==1&&field_get("ch0:synth:held_64")==1&&field_get("ch0:synth:held_72")==0);
+    assert(sent_on==before_rotation_on+3&&sent_off==before_rotation_off+3);
+    set("ch0:midi_fx1:motion_hold_1","Off");render(16);
+    assert(field_get("ch0:synth:held_55")==0&&field_get("ch0:synth:held_60")==1&&field_get("ch0:synth:held_67")==1);
+    assert(sent_on==before_rotation_on+4&&sent_off==before_rotation_off+4);
+    puts("Voicing Rotate: production held clip traverses signed inversions, keeps common tones and returns to base");
 #endif
     set("cmd","stop");render(16);assert(sent_on==sent_off);
     set("ch0:midi_fx1:motion_operation_1","Off");
@@ -624,6 +701,12 @@ static void test_source_weaving(void){
 #include "drum_destination_audio.h"
 #include "drum_clip_fill_audio.h"
 #include "single_conductor_audio.h"
+#ifdef HB_TEST_NOTE_PRESSURE
+#include "note_pressure_audio.h"
+#ifdef HB_TEST_NOTE_BLEND
+#include "note_blend_audio.h"
+#endif
+#endif
 
 static void test_drum_fill_output(void){
     set("cmd","stop");render(32);set("chtracks","0");
@@ -784,6 +867,12 @@ int main(int argc,char **argv){
     #endif
     if(getenv("HB_PART_ONLY")){test_part_library();api->destroy_instance(instance);return 0;}
 #endif
+#ifdef HB_TEST_NOTE_PRESSURE
+    #ifdef HB_TEST_NOTE_BLEND
+    if(getenv("HB_BLEND_ONLY")){test_note_blend_output();api->destroy_instance(instance);return 0;}
+    #endif
+    if(getenv("HB_PRESSURE_ONLY")){test_note_pressure_output();api->destroy_instance(instance);return 0;}
+#endif
 #ifdef HB_TEST_CHORD_QUEUE
     if(getenv("HB_QUEUE_ONLY")){test_chord_queue();api->destroy_instance(instance);return 0;}
 #ifdef HB_TEST_QUEUE_COPY
@@ -939,6 +1028,9 @@ int main(int argc,char **argv){
     test_source_weaving();
     test_diagnostic_tone();
     test_field_lfos();
+#ifdef HB_TEST_CLOUD_OPERATION
+    test_cloud_operation();
+#endif
 #ifdef HB_TEST_SEQUENCE_POSITION
     test_sequence_positions();
 #endif
@@ -967,5 +1059,8 @@ int main(int argc,char **argv){
     test_chord_discovery();
 #endif
     test_single_conductor_output();
+#ifdef HB_TEST_CLOUD_SHIFT
+    test_cloud_shift();
+#endif
     api->destroy_instance(instance);return 0;
 }

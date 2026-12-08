@@ -1,3 +1,47 @@
+## Seeded spray for MIDI Event Heads
+
+## Chord Strings
+
+Pluck one voice of the conductor chord on a follower, or brush sixteen strings in the touchscreen harp. [Controls and first phrase](docs/chord-strings.md) · [Firmware and upstream audit](docs/firmware-interaction-audit.md)
+
+In **Joint Play → MIDI Event Heads**, K7 sets **Spray Radius** and K8 sets **Spray Seed**. Radius 1 lets each head choose its current note or chord group, or an immediate neighbor, on the next rhythm attack. The same seed and actor-clip phase repeat the draw. Radius 0 restores the original head selection. Record a Field XY gesture and use **Clips → Fill → Recorded XY** to turn a supported take into editable notes. [Controls and Bake limits](docs/head-motion-record-bake.md)
+
+## Recorded MIDI-head X/Y and deterministic Clip Fill Bake
+
+Joint Play's **MIDI Event Heads** panel now offers **Record Head XY** (opt-in) and **Recorded X / Recorded Y** position drivers. During ordinary Record on an actor with independent pitch/rhythm donors, native Field/Move/Launchpad/Remote X/Y is sampled at accepted rhythm attacks as 14-bit, clip-owned shared events. The exact stored positions can replay without the live Field source. **Clips → Fill → Recorded XY** reconstructs a constrained, plain one-to-one rhythmic loop into an editable MIDI clip through the existing preview/signature/Undo write; it rejects missing motion samples and unsupported stochastic sources instead of fabricating parity. The default Record path and earlier Set schemas remain unchanged. See [Record head motion and Bake](docs/head-motion-record-bake.md).
+
+## Physical MIDI-head XY pads on Move and Launchpad
+
+Field Play → Outputs now supports an opt-in **8×4 Move / 8×8 Launchpad X XY pad plane**. Tap **Loop** to switch Strips ↔ XY; first finger controls X/Y, second independently controls Y, and pressure provides fine Y placement. K1/K2 and Jog retain their Field-output fine adjustment and bank selection, and X+pad clears just the two XY channels. The ordinary Field DSP provides latching/release ownership, so the sparse MIDI heads still emit only at rhythm-source attacks. The existing Strips layout remains the default. [Setup and hardware notes](docs/midi-head-xy-surface.md).
+
+## Shared 2D MIDI head X/Y surface (HarmonyBus 0.2.328)
+
+The canonical HarmonyBus **Field Outputs** web editor gains a two-finger **MIDI event heads · X / Y** touch pad. Assign Movy's two Event Heads to Field 1 and Field 2 in Joint Play; use the same touchpad in Schwung Remote UI or the compiled browser workspace to move the two sparse MIDI readers on accepted rhythm attacks. No additional synth, scheduler, note-owner or separate web implementation. Native Move/Launchpad Field output strips still control the same channels. See [MIDI head X/Y surface](docs/midi-head-xy-surface.md).
+
+## Field-driven live MIDI event heads
+
+Joint Play's **MIDI Event Heads** page can now assign each head to an existing **Input 1/2** or **Field 1–16** position source. A sparse source note/chord group is selected by each head's normalized position, including shared Perlin and Field Play pad/Launchpad/Remote UI pressure/latch overrides, only at accepted donor rhythm attacks. Missing drivers fall back to the ordinary advancing event reader, and the secondary PingPong head now bounces across event groups without a separate musical clock. No extra synthesizer, MIDI gate owner, or audio-rate processing. See [live heads](docs/live-midi-event-heads.md).
+
+## Live MIDI event heads — Source Weaving
+
+Joint Play's Source Weaving can now read sparse MIDI note/chord groups as live, independently clocked **event heads**. Assign an ordinary clip or generated rhythm donor, choose **Event Heads** alignment and configure a second Reverse/PingPong/Forward head and independent offsets on the new **MIDI Event Heads** source panel. The result plays through the normal HarmonyBus → stock Move MIDI voice path; the source clip is unchanged. The existing Clip Fill mode still makes an editable, offline alternative. This live increment retains recording-as-Own and does not yet implement Cloud X/Y control or generated connector notes. See [Live MIDI Event Heads](docs/live-midi-event-heads.md).
+
+## Sparse MIDI event heads (Clip Fill)
+
+Clips View → Fill → Event heads now makes repeated MIDI phrases from even a one-note source clip, without requiring a dense original rhythm. Choose the source with K1/K2, attack interval with K3, optional reverse/ping-pong/forward second head with K4, and output bars with K5; Shift+K1/K3 offset each head. Preview and press a destination clip to commit via the existing atomic Clip Fill / Undo path. This first increment is an edit-time MIDI transform, not continuous live playback or audio granulation. See [MIDI Event Heads](docs/midi-event-grains.md).
+
+## Cloud rhythmic pressure (hbclean.351)
+
+Pressure can now thin grains with Probability or move through clocked subdivisions with Rate. Native Move, Launchpad, touch/MPE and X/Y knob drawing share the existing target selector, curves and bounds. Held/recorded clouds retain their rhythmic interpretation through replay and Bake. See [Expressive cloud input](docs/expressive-cloud-input.md).
+
+## Cloud pressure targets (hbclean.349)
+
+Use pressure to shape Velocity, Length or pitch Spread on Move/Launchpad, Remote UI and standalone. Existing curves and bounds work with each target; old trails and recorded clips retain their interpretation. See [Expressive cloud input](docs/expressive-cloud-input.md).
+
+## Cloud pressure response (hbclean.347)
+
+Move, Launchpad, touch/MPE and knob drawing share Linear/Soft/Firm pressure response, Reverse, and Low/High bounds. Find Cloud Pressure on Move or Input pressure response in the shared web editor. Deposited and recorded clouds retain their response. See [Expressive cloud input](docs/expressive-cloud-input.md).
+
 ## Precise cloud knob drawing (hbclean.345)
 
 X/Y knobs now share the 14-bit finger/MPE contact path. Shift-turn adds fine movement, and Draw Pressure supplies an independent Z control for knob strokes. Remote UI and standalone expose the same fine drawing and pressure controls; existing pad aftertouch and pressure operation mappings remain available. See [Expressive cloud input](docs/expressive-cloud-input.md).

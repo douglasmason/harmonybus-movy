@@ -16,6 +16,7 @@ mod cloud_performance_tests {
             step: (index % 16) as i32 - 15,
             x: (index % 128) as u16*129, y: ((index * 17) % 128) as u16*129,
             pressure: 127 - (index % 100) as u8,
+            pressure_target: seq_core::cloud::PressureTarget::Velocity,
             activity: if index % 3 == 0 { Activity::Rate } else { Activity::Probability },
         }).collect()
     }
@@ -70,7 +71,7 @@ mod cloud_performance_tests {
                 let ui = instance.cloud_ui.clone();
                 for (key, expected) in [(c"cloud_view", view.as_str()), (c"cloud_view_2", view.as_str()),
                     (c"state", state.as_str()), (c"cloud_ui_state", ui.as_str()),
-                    (c"cloud_hold_2", "0"), (c"cloud_view_16", "")] {
+                    (c"cloud_hold_2", "0"), (c"cloud_hold_state_2", "ch2|0|0|0|0|0"), (c"cloud_view_16", "")] {
                     output.fill(0xa5);
                     let (_, allocations) = cloud_allocation_counter::measured(|| {
                         for _ in 0..8 {
@@ -90,7 +91,7 @@ mod cloud_performance_tests {
                     assert_eq!(abi_read(&mut instance, key, &mut output[..expected.len() + 1]), expected.len() as i32);
                 }
             }
-            for key in [c"cloud_view_bad", c"cloud_view_-1", c"cloud_hold_16"] {
+            for key in [c"cloud_view_bad", c"cloud_view_-1", c"cloud_hold_16", c"cloud_hold_state_bad", c"cloud_hold_state_16"] {
                 output.fill(0xa5);
                 assert_eq!(abi_read(&mut instance, key, &mut output), -1);
                 assert!(output.iter().all(|byte| *byte == 0xa5));

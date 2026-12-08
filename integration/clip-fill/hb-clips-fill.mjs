@@ -28,6 +28,32 @@ const write=commands.find(([key,value])=>key==='cmd'&&value.includes('clipfill')
 assert(write?.includes('clipfill 3 0 def 1_1_2_0_1_0 abc '),write);
 assert(commands.filter(([key])=>key==='cmd').map(([,value])=>value).join(';').includes('ucommit'),'single Undo edit');
 assert(!commands.some(([,value])=>/\blaunch\b/.test(value)),'filling never launches');assert(seqState.session[3].exist&1);
+// A single left detent from clip 1 selects the chosen track's uncommitted phrase.
+commands.length=0;view.clipsMidi([176,74,127]);
+Date.now=()=>previousNow()+80;fill.fillTick();Date.now=previousNow;
+assert.equal(previewRequests.at(-1),'1_1_2_8_1_0');
+assert(!commands.some(([,value])=>value.includes('clipfill')),'reading recent taps is non-destructive');
+sessionPad(68,68);
+assert(commands.some(([,value])=>value.includes('clipfill 3 0 def 1_1_2_8_1_0 abc ')));
+view.clipsMidi([176,74,1]);
+Date.now=()=>previousNow()+80;fill.fillTick();Date.now=previousNow;
+assert.equal(previewRequests.at(-1),'1_1_2_0_1_0','one right detent returns to clip 1');
+// K2 also reaches Recent from C1. K3/K4 remain independent rhythm controls.
+commands.length=0;
+view.clipsMidi([176,72,127]);view.clipsMidi([176,72,127]);
+Date.now=()=>previousNow()+80;fill.fillTick();Date.now=previousNow;
+assert.equal(previewRequests.at(-1),'1_8_2_0_1_0');
+for(let turn=0;turn<3;turn++)view.clipsMidi([176,76,1]);
+Date.now=()=>previousNow()+80;fill.fillTick();Date.now=previousNow;
+assert.equal(previewRequests.at(-1),'1_8_1_1_1_3','Event Heads can read the uncommitted pitches');
+view.clipsMidi([176,76,1]); // Bake needs a saved actor clip.
+assert(!commands.some(([,value])=>value.includes('clipfill')));
+sessionPad(68,68);
+assert(commands.some(([,value])=>value.includes('clipfill 3 0 def 1_8_1_1_1_3 abc ')));
+for(let turn=0;turn<3;turn++)view.clipsMidi([176,76,127]);
+view.clipsMidi([176,72,1]);view.clipsMidi([176,72,1]);
+Date.now=()=>previousNow()+80;fill.fillTick();Date.now=previousNow;
+assert.equal(previewRequests.at(-1),'1_1_2_0_1_0');
 // Shift+K1/K3 independently vary pitch-group order and rhythm phase. The
 // selected donor clips are unchanged, and browsing never writes MIDI or clips.
 commands.length=0;appState.shiftHeld=true;
@@ -84,6 +110,44 @@ fill.fillCell(0,5);
 assert(commands.some(([,value])=>value.includes('clipfill 0 5 def 1_1_2_0_1_2 abc ')),'Original phrase uses same preview/write path and actual conductor cell');
 assert(!commands.some(([,value])=>/\blaunch\b/.test(value)),'conductor fill does not launch');
 
+// Event-indexed head mode must work with sparse source clips. It uses the
+// ordinary preview/Undo/write path and never requires a dense rhythm donor.
+commands.length=0;
+view.clipsMidi([176,76,1]); // Original -> Event heads.
+Date.now=()=>previousNow()+80;fill.fillTick();Date.now=previousNow;
+const grainRequest=previewRequests.at(-1);
+assert.match(grainRequest,/^1_1_1_1_1_3$/,'event heads have eighth-note and dual-reverse defaults');
+const previewReadsBeforeGrain=reads;
+for(let index=0;index<10;index++){fill.renderFill();fill.fillTick();}
+assert.equal(reads,previewReadsBeforeGrain,'grain draw does not regenerate or advance heads');
+commands.length=0;sessionPad(68,68);
+assert(commands.some(([,value])=>value.includes(`clipfill 3 0 def ${grainRequest} abc `)),
+    'event grains use the same acknowledged native Clip Fill and Undo command');
+assert(commands.some(([,value])=>value.includes('ucommit')));
+commands.length=0;appState.shiftHeld=true;
+view.clipsMidi([176,71,1]);view.clipsMidi([176,73,1]);appState.shiftHeld=false;
+Date.now=()=>previousNow()+80;fill.fillTick();Date.now=previousNow;
+assert.equal(previewRequests.at(-1),'1_1_1_1_1_3_1_1','independent reader offsets are editable');
+sessionPad(68,68);
+assert(commands.some(([,value])=>value.includes('clipfill 3 0 def 1_1_1_1_1_3_1_1 abc ')),
+    'offset reads are committed with a source-version check');
+// Recorded XY Take reuses the same six-field request and native guarded
+// Clip Fill write, deriving both donors from the selected actor's saved route.
+view.clipsMidi([176,76,1]); // Event heads -> Recorded XY
+Date.now=()=>previousNow()+80;fill.fillTick();Date.now=previousNow;
+assert.equal(previewRequests.at(-1),'1_1_0_0_1_4','Recorded XY selects an actor take, not fabricated pitch/rhythm tracks');
+const bakeRead=reads;
+fill.renderFill();fill.renderFill();assert.equal(reads,bakeRead,'repainting never records head observations');
+view.clipsMidi([176,73,1]);view.clipsMidi([176,74,1]); // read-only donors
+Date.now=()=>previousNow()+80;fill.fillTick();Date.now=previousNow;
+assert.equal(previewRequests.at(-1),'1_1_0_0_1_4');
+commands.length=0;sessionPad(68,68);
+assert(commands.some(([,value])=>value.includes('clipfill 3 0 def 1_1_0_0_1_4 abc ')),
+    'captured XY uses the existing preview, source hash, Undo and write command');
+view.clipsMidi([176,76,127]); // Recorded XY -> Event Heads
+view.clipsMidi([176,76,127]); // Event heads -> Original.
+Date.now=()=>previousNow()+80;fill.fillTick();Date.now=previousNow;
+
 // Drum sources automatically use Original, and do not require an HB destination.
 drumPreview=true;seqState.drumOutputs=(1<<4)|(1<<8);commands.length=0;
 view.clipsMidi([176,71,1]);view.clipsMidi([176,71,1]);view.clipsMidi([176,71,1]);
@@ -118,6 +182,28 @@ settle();assert.equal(previewRequests.at(-1),'16_0_2_0_0_2','Comp library defaul
 assert(!commands.some(([,value])=>value.includes('clipfill')||value.includes('pload')),'browsing never loads a temporary source clip');
 fill.fillCell(2,6);
 assert(commands.some(([,value])=>value.includes('clipfill 2 6 def 16_0_2_0_0_2 abc ')));
+turn(5,-1);turn(3,-1);turn(2);settle();
+assert.equal(previewRequests.at(-1),'16_0_3_8_1_1','Fit can read recent taps directly');
+const jog=value=>view.clipsMidi([176,14,value]);
+jog(2);fill.fillCell(2,6);settle();
+assert.equal(previewRequests.at(-1),'16_0_3_8_1_1_0_0_50','jog mixes accents in Fit without a modifier');
+appState.shiftHeld=true;turn(4);appState.shiftHeld=false;
+jog(6);settle();assert.equal(previewRequests.at(-1),'16_0_3_8_1_1_0_0_100');
+appState.shiftHeld=true;turn(6);appState.shiftHeld=false;
+assert.equal(previewRequests.at(-1),'16_0_3_8_1_1_0_0_50','A restores the accent mix');
+jog(1);settle();assert.equal(previewRequests.at(-1),'16_0_3_8_1_1_0_0_75');
+jog(120);settle();
+assert.equal(previewRequests.at(-1),'16_0_3_8_1_1','rhythm accents use the legacy request');
+turn(4);turn(1);turn(5,-1);settle();
+assert.equal(previewRequests.at(-1),'16_1_3_8_2_0','browsing styles keeps the groove and length');
+turn(0);turn(1);settle();
+assert.equal(previewRequests.at(-1),'17_1_3_8_2_0','the bass library can share the same groove');
+appState.shiftHeld=true;turn(0);turn(2);appState.shiftHeld=false;settle();
+assert.equal(previewRequests.at(-1),'17_1_3_8_2_0_1_1');
+commands.length=0;fill.fillCell(2,6);
+assert(commands.some(([,value])=>value.includes('clipfill 2 6 def 17_1_3_8_2_0_1_1 abc ')));
+turn(0,-1);turn(3);turn(2,-1);turn(5);turn(5);settle();
+assert.equal(previewRequests.at(-1),'16_0_2_0_0_2','Original recovers the authored length');
 turn(1);turn(4);turn(4);settle();
 assert.equal(previewRequests.at(-1),'16_1_2_0_2_2');
 appState.shiftHeld=true;turn(4);appState.shiftHeld=false;

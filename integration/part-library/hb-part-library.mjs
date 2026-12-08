@@ -21,6 +21,11 @@ chord.chordMidi([0x90,0,127]);chord.chordMidi([0xb0,71,1]);chord.chordMidi([0x80
 assert(!partModalActive());
 chord.chordMidi([0x90,0,127]);chord.chordMidi([0x80,0,0]);assert(partModalActive(),'tap-release previews the selected style');
 cancelPartReview();
+assert(partWrite('cp_style','Travis Pick 2b',2));
+assert.equal(partRead('cp_style',2),'Travis Pick 2b');
+chord.chordMidi([0x90,0,127]);chord.chordMidi([0x80,0,0]);
+assert(partModalActive()&&drawPartReview(),'the picking phrase has the ordinary Comp load preview');
+cancelPartReview();
 preparePart({track:2,conductor:0,activate:()=>{}},1);
 assert(partModalActive());assert(drawPartReview());
 partModalTouch(1,true);partModalTouch(1,false);assert(partModalActive(),'opening touch cannot also commit/cancel');

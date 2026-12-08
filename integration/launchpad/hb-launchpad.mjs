@@ -107,6 +107,48 @@ const {cycleHbStepMode: copyTap}=await import('../dist/esm/renderer/schwung-page
 copyTap();page = schwungPageFor(0, 'midi_fx1');assert.equal(page.keyAt(0), 'motion_control_1');
 setFlag('hblaunchpad', 1);tickLaunchpad(200);tickLaunchpad(210);tickLaunchpad(220);
 const controlStart = writes.length;
+{
+    const originalPage = page.ctl.pageIndex ?? page.ctl.pages.indexOf(page.ctl.page);
+    const motif = await import('../dist/esm/renderer/hb-motif.js');
+    const getter = globalThis.host_module_get_param;
+    values.set('motif_lane','1');values.set('motif_recent_format','mr1');
+    values.set('motif_row',[-1,...Array(40).fill(0)].join(','));
+    motif.motifAction(page,'motif_edit');page.reload(true);
+    const toolsPage=page.ctl.pages.findIndex(candidate=>candidate.keys?.includes('motif_recent'));
+    assert(toolsPage>=0);page.goToPage(toolsPage);assert.equal(page.keyAt(6),'motif_recent');
+    let reads=0;
+    globalThis.host_module_get_param=key=>{
+        if(key!=='capture_motif_0')return getter(key);
+        reads++;return 'error:No recent phrase';
+    };
+    onMidiMessageExternal([176,110,127]);onMidiMessageExternal([176,110,127]);
+    motif.motifAction(page,'motif_close');page.reload(true);
+    page.goToPage(originalPage);onMidiMessageExternal([176,110,0]);
+    assert.equal(reads,1,'a Tools press reads once and owns its release after leaving');
+    globalThis.host_module_get_param=getter;
+}
+const afterMotifControls=writes.length;
+{
+    const finder = await import('../dist/esm/seq/scale-finding.js');
+    const getParam = globalThis.host_module_get_param;
+    let reads = 0;
+    globalThis.host_module_get_param = key => {
+        if (key !== 'capture_pitch_classes_0') return getParam(key);
+        reads++;
+        return '145'; // C E G
+    };
+    finder.setScaleFindingEnabled(true);
+    finder.setFinderLayout('piano');
+    onMidiMessageExternal([176,104,127]);
+    onMidiMessageExternal([176,104,127]);
+    assert.equal(finder.scaleFindingSnapshot().latchedNotes,145);
+    finder.clearScaleEvidence();
+    finder.setScaleFindingEnabled(false);
+    onMidiMessageExternal([176,104,0]);
+    assert.equal(reads,1);
+    assert.equal(writes.length,afterMotifControls,'Finder gesture owns its release after leaving');
+    globalThis.host_module_get_param = getParam;
+}
 onMidiMessageExternal([176,104,127]);
 copyTap();page = schwungPageFor(0, 'midi_fx1');assert.equal(page.keyAt(0), 'approach_bank_1');
 onMidiMessageExternal([176,104,0]);
@@ -227,6 +269,38 @@ assert.deepEqual(unpack(sent.at(-1)),[240,0,32,41,2,13,14,0,247],'parking return
 assert.deepEqual(claims.at(-1),[0,-1]);
 globalThis.overtakeParked=false;setFlag('hblaunchpad',0);unloadLaunchpad();
 console.log('Launchpad Mini MK3: mode setup, RGB addressing/backpressure, shared controls, repeats, track ownership and teardown pass');
+
+// Field XY reuses the Launchpad programmer input and existing Field output
+// owners. Modifier + second-to-last top key toggles XY; rightmost top + the
+// modifier still clears all Field channels exactly as before.
+const fieldXY=await import('../dist/esm/seq/field-play.js');
+const outputXY=await import('../dist/esm/seq/field-outputs.js');
+selectTrack(0);seqState.sessionMode=false;seqState.loopMode=false;appState.shiftHeld=false;
+fieldXY.setFieldEnabled(true);
+outputXY.outputSnapshot('fo2,1,0,0,'+Array.from({length:16},()=>[5000,3500,1]).flat().join(',')+',0,0,0,0');
+setFlag('hblaunchpad',2);tickLaunchpad(1920);tickLaunchpad(1930);tickLaunchpad(1940);
+assert(!fieldXY.fieldXYActive());
+onMidiMessageExternal([176,89,127]);onMidiMessageExternal([176,97,127]);onMidiMessageExternal([176,97,0]);onMidiMessageExternal([176,89,0]);
+assert(fieldXY.fieldXYActive(),'X modifier + seventh top key switches XY');
+const xyLights=sent.length;
+for(let now=2010;now<=2500;now+=25)tickLaunchpad(now);
+assert(sent.length>xyLights,'XY layout repaints when the existing USB/LED queue is ready');
+const transmitted=()=>outputXY.outputFrame().split(',').slice(1).map(Number);
+const musicalBefore=midi.length;
+onMidiMessageExternal([144,11,100]);onMidiMessageExternal([144,88,100]);
+assert.deepEqual(transmitted().slice(0,2),[0,0],'first LPX pad X / second pad Y');
+assert.equal(midi.length,musicalBefore,'pad XY positions must never trigger a synth note');
+onMidiMessageExternal([160,88,40]);assert.equal(transmitted()[1],0,'first Z packet anchors the Y position');
+onMidiMessageExternal([160,88,127]);assert(transmitted()[1]>0,'LPX pressure refines Y');
+onMidiMessageExternal([128,88,0]);
+assert.equal(transmitted()[1],10000,'second Y release restores first finger vertical coordinate');
+onMidiMessageExternal([128,11,0]);
+assert.equal(transmitted()[0],-1);assert.equal(transmitted()[1],-1);
+onMidiMessageExternal([176,89,127]);onMidiMessageExternal([176,97,127]);onMidiMessageExternal([176,97,0]);onMidiMessageExternal([176,89,0]);
+assert(!fieldXY.fieldXYActive(),'same modifier gesture returns to preserved output strips');
+fieldXY.setFieldEnabled(false);setFlag('hblaunchpad',0);unloadLaunchpad();
+console.log('Launchpad Field XY: native pad routing, pressure, global output owner, top toggle, LED repaint, no note triggers and release pass');
+
 
 // Existing host APIs only: a burst has one engine write for sound plus recording.
 const { flushLaunchpadInput } = await import('../dist/esm/surfaces/launchpad.js');

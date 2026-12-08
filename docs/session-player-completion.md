@@ -1,33 +1,30 @@
-# Session-player completion
+# Audition a saved variation and answer on offbeats
 
-## Saved variations
+Movy 0.34.1-hbclean.377 pairs with HarmonyBus 0.2.331.
 
-Turn Variation Seed on a recorded generator recipe, or an actively auditioned saved library recipe. A recorded source is copied once into the existing transient library audition owner; repeated seed edits change only the desired seed. Seed changes take effect at the next bar. Restore returns to the saved seed and control curves at their existing step/bar boundaries. Stop discards the audition.
+## Try a different take without editing the source
 
-Choose an empty clip and use ordinary Record to commit. Record preserves the recipe, named automation, loop length and actor settings, with the selected seed. It never overwrites the original saved recipe. Seed edits are locked during recording/count-in. The existing preview commands remain outside Set persistence and Undo until Record.
+1. Select an actor clip containing a recorded generator recipe, or start exploring a recipe from the user library. Turn **Variation Seed**. During playback the new seed takes effect at the next bar. Repeated turns update the same audition.
+2. Use **Restore Saved Controls** to compare with the saved seed and control curves. Stop ends the audition. The source clip and library entry retain their original settings.
+3. To keep the variation, select an empty destination clip and use ordinary **Record**. The destination receives the chosen seed, the recipe, its length, the actor settings and its supported automation. The seed locks during recording and count-in.
 
-This applies to recipes supported by the existing library validator: whole bars, zero loop start and transpose, 1x speed, mapped actor settings, and generator automation only. Edited notes or unrelated automation are rejected without mutation. Euclidean patterns use Rotation rather than a seed that would have no musical effect. A different seed need not sound different at extreme complexity or for seed-insensitive material.
+A recipe can fork when the library validator can represent it faithfully. It accepts whole bars, zero loop start and transpose, 1× speed, mapped actor settings and generator automation. If a clip contains edited notes or other automation, the controller reports the reason and leaves it intact. For Euclidean patterns, use Rotation. With a seed-insensitive pattern, two seeds can sound alike.
 
-## Rhythmic relation
+## Let one track answer another
 
-Source Expression adds **Rhythm Relation: Follow / Answer Offbeats**. Follow is unchanged. Answer Offbeats protects the actor's own first half of each quarter beat; in the second half, Follow Amount deterministically blends its own accepted rhythm with the selected donor's accepted rhythm. At zero the actor keeps its own rhythm. At full amount, beat accents remain its own while offbeat attacks come from the donor. A donor with no offbeat attacks contributes no answers.
+In **Joint Play → actor → Sources**, choose a Rhythm Source and Rhythm Clip and enable Source Weaving. On the same actor's **Rhythm** page, knob 5 selects **Rhythm Relation**, and knob 6 sets **Follow Amount**. These controls are also available through the shared Remote UI. Source Expression retains its donor and ducking controls.
 
-This is an explicit metrical response, not inferred phrase-level dialogue, a delayed echo, or essential-note classification. It adds a pure phase predicate to the shared Source Weaving mask, so ordinary clips and supported recorded generators use the same behavior. It keeps donor lane filtering, raw-source nonrecursion, pitch selection, gate clocks, recording bypass and deterministic ownership. No queue, allocation, extra RNG or new transport clock is introduced. Source Expression uses the existing unified settings surface on Move and Remote UI; Session and specialized buttons are unchanged.
+| Setting | At 100% Follow Amount |
+| --- | --- |
+| Follow | The actor takes its rhythm from the selected donor. |
+| Answer Offbeats | The actor keeps its own attacks in the first half of each quarter. In the second half it plays the donor's attacks. |
 
-## Sustained harmony
+Count **1-and-2-and**. Put the actor on the numbers and the donor on the “ands” to hear the exchange. With no donor attacks in an offbeat window, that window stays quiet at 100%. Lower Follow Amount blends the two patterns deterministically. Zero keeps the actor's own rhythm. Pitch, voicing and articulation still belong to their assigned sources.
 
-The bundled HB source adds Retrigger Held: Preserve Common. Together chords retain exact common pitch/channel voices during live harmonic refresh. Arp, strum, rhythmic gates and explicit new attacks keep their articulation. See HB's common-tone continuity notes. Existing Off/On values remain compatible.
+Older saved sets open in Follow. Switching the relation preserves settings for MIDI Event Heads, recorded head motion and ducking. The same routing rule applies to ordinary clips and supported generator playback.
 
-## Physical validation still required
+## Hold a chord through the change
 
-Desktop tests and CI do not establish audible stability on Move. This development environment cannot resolve/reach move.local:7700 and has no connected local browser. No device install or hosted browser trial update is claimed.
+For Auto Chord followers, choose **Together** playback and **Retrigger Held → Preserve Common**. Hold a C major chord and move the conductor to Csus4. C and G sustain while E releases and F attacks. A fresh pad strike still articulates the whole chord. [HarmonyBus controls and example](https://github.com/douglasmason/harmonybus/blob/main/docs/common-tone-continuity.md)
 
-Use the existing audio check and reader, rather than introducing a second profiler:
-
-1. Record installed Movy/HB/Schwung versions, Set, tempo, browser visibility and Launchpad configuration. Use the same Set and tempo throughout.
-2. Capture an unchanged baseline, then one change per capture: queued conductor chords; saved variation audition and repeated seed/Revert edits; sustained pads with Preserve Common; rhythm Follow; Answer Offbeats; Launchpad X connected; visible Remote UI. Repeat the baseline afterward.
-3. For each workload, open Shift + Step 12, jog to Audio, and click twice to start the existing 35-second check. Back permits playing during capture. Keep recording and set/track switches out of comparable runs; separately exercise Record, pause/restart and mode changes for stuck-note cleanup.
-4. After LOG SAVED, collect audio-check-*.json from /data/UserData/schwung/ and compare using `python3 tools/audio-check/analyze.py experiment.json --baseline baseline.json`. Preserve original reports and note audible clicks separately. Internal test-tone agreement does not measure the host mix, driver or DAC.
-5. Accept only complete, comparable captures; investigate reproducible callback budget/late-interval regressions, stuck notes, missed chord changes or audible crackles. Do not infer absence of crackles from low average CPU.
-
-The report reader's 27 regression tests pass locally. Physical captures remain an explicit blocker, not a completed measurement.
+The desktop suites exercise rendered MIDI, recording into an empty destination, restoring the seed, reopening the set and retaining the other routing controls. Physical Move timing and audible crackles require a device capture. [On-device audio check](automatic-audio-check.md)

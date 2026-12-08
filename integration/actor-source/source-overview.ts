@@ -71,9 +71,9 @@ export function overviewGet(base:number,key:string):string|null {
     }
     const match=/^joint_preview_([0-3])_(.+)$/.exec(key);if(!match)return '--';
     const actor=base+Number(match[1]),field=match[2];
-    const state=snapshot('source-'+actor,()=>typeof host_module_get_param==='function'?host_module_get_param('source_preview_'+actor):null);
+    const state=sourceSnapshot(actor);
     if(state?.schema!==1||state.actor!==actor)return 'Unavailable';
-    if(field==='state')return !state.playing?'Stopped':state.muted?'Muted':state.recording?'Recording own':state.generator_owned?(state.generator_rhythm&&state.rhythm_amount!==0?'Generator follow':'Generator own'):state.enabled?(state.alignment===2?'Weave Fit':state.timeline?'Weave Time':'Weave Seq'):'Own playback';
+    if(field==='state')return !state.playing?'Stopped':state.muted?'Muted':state.recording?(state.enabled&&state.alignment===3&&state.head_capture?'Recording Heads XY':'Recording own'):state.generator_owned?(state.generator_rhythm&&state.rhythm_amount!==0?'Generator follow':'Generator own'):state.enabled?(state.alignment===3?(state.head_events>0?'Event Heads · '+state.head_events+' XY samples':'Event Heads'):state.alignment===2?'Weave Fit':state.timeline?'Weave Time':'Weave Seq'):'Own playback';
     if(field==='gates')return Number.isInteger(state.gates)?String(state.gates):'--';
     if(field==='notes'){
         if(!Array.isArray(state.notes))return '--';
@@ -86,10 +86,24 @@ export function overviewGet(base:number,key:string):string|null {
     if(!Number.isInteger(source.track)||!Number.isInteger(source.slot))return 'Unavailable';
     const label='T'+(source.track+1)+'C'+(source.slot+1)
         +(field==='rhythm'&&Number.isInteger(state.rhythm_pitch)&&state.rhythm_pitch>=0&&state.rhythm_pitch<128?' n'+state.rhythm_pitch:'')
-        +(field==='rhythm'&&Number.isInteger(state.rhythm_amount)&&state.rhythm_amount>=0&&state.rhythm_amount<100?' '+state.rhythm_amount+'% '+(state.rhythm_answer?'answer':'follow'):'');
+        +(field==='rhythm'&&Number.isInteger(state.rhythm_amount)&&state.rhythm_amount>=0&&(state.rhythm_amount<100||state.rhythm_answer)?' '+state.rhythm_amount+'% '+(state.rhythm_answer?'answer':'follow'):'')
+        +(field==='rhythm'&&state.duck_depth>0&&source.track!==state.actor?' duck '+state.duck_depth+'%':'');
     if(!source.active)return label+' inactive';
+    if(field==='pitch'&&state.alignment===3){
+        const drivers=Array.isArray(state.head_drivers)?state.head_drivers:[0,0];
+        const positions=Array.isArray(state.head_positions)?state.head_positions:[-1,-1];
+        const driven=[0,1].map((index:number)=>Number(drivers[index])>0&&
+            Number.isInteger(positions[index])&&positions[index]>=0?
+            ' '+Math.round(100*positions[index]/16383)+'%':'').join('');
+        return label+' H'+(state.head_mode===0?'1':'1+2')+' '+
+            (state.head_first_offset??0)+':'+(state.head_second_offset??0)+driven+(state.head_spray?' ±'+state.head_spray:'');
+    }
     if(!Number.isFinite(source.phase_ticks)||!Number.isFinite(source.length_ticks)||source.length_ticks<=0)return label+' --';
     const fitted=(field==='pitch'&&state.alignment===2)||(field==='expression'&&state.expression_fit===true)||(field==='instrument'&&state.instrument_fit===true);
     const phase=fitted&&Number.isFinite(source.selection_phase_ticks)?source.selection_phase_ticks:source.phase_ticks;
     return label+' '+Math.round(100*phase/source.length_ticks)+'%'+(fitted?' fit':'');
+}
+
+export function sourceSnapshot(actor:number):any {
+    return snapshot('source-'+actor,()=>typeof host_module_get_param==='function'?host_module_get_param('source_preview_'+actor):null);
 }

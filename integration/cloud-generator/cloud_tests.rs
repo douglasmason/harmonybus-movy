@@ -8,6 +8,101 @@
         result
     }
     fn start(engine:&mut Engine){command(engine,"gexplore 2 16 127 96 71 0 127 50 64 80 64 100");}
+    #[test] fn operation_edges_preserve_short_strokes_and_cancel_boundaries() {
+        let mut engine=fixture();start(&mut engine);engine.cloud_operation_inputs();
+        command(&mut engine,"gcloud 2 touch14 96 8193 10001 100;gcloud 2 touch14 96 8193 10001 0");
+        assert_eq!(engine.cloud_operation_inputs()[2],3);assert_eq!(engine.cloud_operation_inputs()[2],1);
+        command(&mut engine,"gcloud 2 touch14 96 8193 10001 100");assert_eq!(engine.cloud_operation_inputs()[2],7);
+        command(&mut engine,"gcloud 2 move14 96 8194 10002 100");assert_eq!(engine.cloud_operation_inputs()[2],5);
+        engine.master_tick+=192;assert_eq!(engine.cloud_operation_inputs()[2],1);
+        command(&mut engine,"gcloud 2 touch14 96 8193 10001 100");assert_eq!(engine.cloud_operation_inputs()[2],7,"a fresh Down can reacquire an expired contact ID");
+        engine.frame_now+=engine.clock.sample_rate() as u64*2;assert_eq!(engine.cloud_operation_inputs()[2],1);
+        assert!(!engine.cloud_touch("gcloud 2 move14 96 8194 10002 100"));
+        command(&mut engine,"gcloud 2 touch14 96 8193 10001 100;gcloud 2 clear");assert_eq!(engine.cloud_operation_inputs()[2],9);
+        command(&mut engine,"gexplore 2 off");assert_eq!(engine.cloud_operation_inputs()[2],8);
+        start(&mut engine);engine.stop(&mut Vec::new());assert_ne!(engine.cloud_operation_inputs()[2]&8,0);
+    }
+    #[test] fn operation_shift_records_resolved_deposits_and_replays_and_bakes_exactly() {
+        let mut engine=fixture();start(&mut engine);engine.play();engine.toggle_record(2);
+        command(&mut engine,"gcloud 2 touch14 96 12001 10001 110 1 4;gcloud 2 hold 1;gcloud 2 touch14 96 12001 10001 0");
+        let mut heard=Vec::new();
+        for step in 0..64 {
+            if step==8 {engine.cloud_operation_apply(2,crate::cloud::Operation{hold:false,shift:[-1,5000]});}
+            if step==16 {command(&mut engine,"gcloud 2 shiftxy 8000 2000 1");}
+            if step==24 {engine.cloud_operation_apply(2,crate::cloud::Operation::default());assert_eq!(engine.clouds[2].held_shift,[8000,2000]);}
+            if step==32 {command(&mut engine,"gcloud 2 hold 0");}
+            heard.extend(trace(&mut engine,24).into_iter().map(|(tick,pitch,velocity,on)|(tick+step*24,pitch,velocity,on)));
+        }
+        engine.toggle_record(2);let points=engine.tracks[2].clips[0].cloud_points.clone();assert!(!heard.is_empty());
+        for (step,x,y) in [(8,12000,15001),(16,3616,617),(24,3617,12001)] {
+            assert!(points.iter().any(|point|point.step==step&&point.x==x&&point.y==y&&point.pressure_target==crate::cloud::PressureTarget::Rate));
+        }
+        let saved=engine.undo_snapshot();let mut restored=fixture();assert!(crate::persist::load(&mut restored,&saved));
+        assert_eq!(restored.tracks[2].clips[0].cloud_points,points);assert!(!restored.clouds[2].holding());assert_eq!(restored.clouds[2].operation_shift,[0;2]);
+        restored.play();assert_eq!(trace(&mut restored,1536),heard);restored.stop(&mut Vec::new());
+        assert_eq!(crate::part_load::prepare_part("user",&restored.part_export(2)).unwrap().clip.cloud_points,points);
+        restored.generator_bake("gbake 2 0",&mut Vec::new());restored.play();assert_eq!(trace(&mut restored,1536),heard);
+    }
+    #[test] fn remote_movement_is_bound_to_the_original_capture() {
+        for ending in ["gcloud 2 hold 0","gcloud 2 clear","stop","gexplore 2 off"] {
+            let mut engine=fixture();start(&mut engine);
+            command(&mut engine,"gcloud 2 touch14 96 10001 9001 100;gcloud 2 hold 1");
+            let original=engine.clouds[2].capture_id;assert_ne!(original,0);
+            assert!(engine.cloud_touch(&format!("gcloud 2 bound {original} shiftxy 1 -1 0")));
+            assert_eq!(engine.clouds[2].held_shift,[1,-1]);
+            command(&mut engine,ending);start(&mut engine);
+            command(&mut engine,"gcloud 2 touch14 96 11001 8001 100;gcloud 2 hold 1");
+            let replacement=engine.clouds[2].capture_id;assert_ne!(replacement,original);
+            let saved=engine.undo_snapshot();
+            for action in ["shiftxy 100 200 1","shift x 100 0","shiftby y 100 0","center"] {
+                assert!(!engine.cloud_touch(&format!("gcloud 2 bound {original} {action}")),"{ending}: stale {action}");
+                assert_eq!(engine.clouds[2].held_shift,[0,0]);
+            }
+            for invalid in ["gcloud 2 bound 0 center","gcloud 2 bound -1 center","gcloud 2 bound 4294967296 center","gcloud 2 bound","gcloud 16 bound 1 center"] {assert!(!engine.cloud_touch(invalid));}
+            assert!(!engine.cloud_touch(&format!("gcloud 2 bound {replacement} hold 0")));
+            assert!(engine.cloud_touch(&format!("gcloud 2 bound {replacement} shiftxy -1 1 0")));
+            assert_eq!(engine.clouds[2].held_shift,[-1,1]);assert_eq!(engine.undo_snapshot(),saved);
+            // Adding/releasing an independent operation owner keeps the same capture.
+            assert!(engine.clouds[2].hold_operation(true,0));command(&mut engine,"gcloud 2 hold 0");
+            assert_eq!(engine.clouds[2].capture_id,replacement);
+            assert!(engine.cloud_touch(&format!("gcloud 2 bound {replacement} center")));
+            let mut another=fixture();start(&mut another);command(&mut another,"gcloud 2 96 80 80 100;gcloud 2 hold 1");
+            assert_ne!(another.clouds[2].capture_id,replacement,"runtime identity cannot alias a replaced Engine");
+        }
+    }
+    #[test] fn held_motion_records_resolved_deposits_and_replays_and_bakes_exactly() {
+        let mut engine=fixture();start(&mut engine);engine.play();engine.toggle_record(2);
+        command(&mut engine,"gcloud 2 touch14 96 12001 10001 110 1 4;gcloud 2 hold 1;gcloud 2 touch14 96 12001 10001 0");
+        let capture=engine.clouds[2].capture_id;let mut heard=Vec::new();
+        for step in 0..64 {
+            if step==8 {command(&mut engine,&format!("gcloud 2 bound {capture} shiftxy -1 5000 0"));}
+            if step==16 {command(&mut engine,&format!("gcloud 2 bound {capture} shiftxy 8000 2000 1"));}
+            if step==24 {command(&mut engine,&format!("gcloud 2 bound {capture} center"));}
+            if step==32 {command(&mut engine,"gcloud 2 hold 0");}
+            heard.extend(trace(&mut engine,24).into_iter().map(|(tick,pitch,velocity,on)|(tick+step*24,pitch,velocity,on)));
+        }
+        engine.toggle_record(2);let points=engine.tracks[2].clips[0].cloud_points.clone();assert!(!heard.is_empty());
+        for (step,x,y) in [(8,12000,15001),(16,3616,617),(24,12001,10001)] {
+            assert!(points.iter().any(|point|point.step==step&&point.x==x&&point.y==y&&point.pressure_target==crate::cloud::PressureTarget::Rate));
+        }
+        let saved=engine.undo_snapshot();let mut restored=fixture();assert!(crate::persist::load(&mut restored,&saved));
+        assert_eq!(restored.tracks[2].clips[0].cloud_points,points);assert!(!restored.clouds[2].holding());
+        restored.play();assert_eq!(trace(&mut restored,1536),heard);restored.stop(&mut Vec::new());
+        assert_eq!(crate::part_load::prepare_part("user",&restored.part_export(2)).unwrap().clip.cloud_points,points);
+        restored.generator_bake("gbake 2 0",&mut Vec::new());restored.play();assert_eq!(trace(&mut restored,1536),heard);
+    }
+    #[test] fn held_motion_is_transient_bounded_and_cannot_restart_after_cancellation() {
+        let mut engine=fixture();let before=engine.undo_snapshot();engine.dirty=false;start(&mut engine);
+        for ending in ["gcloud 2 hold 0","gcloud 2 clear","stop","gexplore 2 off"] {
+            start(&mut engine);engine.dirty=false;command(&mut engine,"gcloud 2 touch14 96 8193 10001 100;gcloud 2 hold 1;gcloud 2 shiftby x 1 1");
+            assert_eq!(engine.clouds[2].held_shift,[1,0]);
+            for invalid in ["gcloud 2 shiftxy 1 16384 0","gcloud 2 shiftxy 16384 1 0","gcloud 2 shiftxy 1 1 2","gcloud 2 shiftxy 1","gcloud 2 shift x 16384 0","gcloud 2 shiftby y -16384 1","gcloud 2 shift z 0 0","gcloud 2 shift x 1 2","gcloud 2 center extra","gcloud 2 shift x","gcloud 16 shift x 1 0","gcloud 1 shift x 1 0"] {assert!(!engine.cloud_touch(invalid),"{invalid}");}
+            assert_eq!(engine.clouds[2].held_shift,[1,0],"rejected paired movement cannot partially change an axis");assert!(!engine.dirty,"live movement does not dirty a clip");command(&mut engine,ending);
+            for message in ["gcloud 2 shiftxy 1 1 0","gcloud 2 shift x 4000 0","gcloud 2 shiftby y 1 1","gcloud 2 center"]{assert!(!engine.cloud_touch(message));}
+            assert_eq!(engine.clouds[2].held_shift,[0,0]);assert!(!engine.clouds[2].holding());
+            assert_eq!(engine.undo_snapshot(),before);
+        }
+    }
     #[test] fn precise_contacts_keep_low_bits_through_hold_record_reload_library_and_bake() {
         let mut engine=fixture();start(&mut engine);engine.play();engine.toggle_record(2);
         assert!(!engine.cloud_touch("gcloud 2 move14 96 8193 10001 80"));
@@ -27,6 +122,25 @@
         restored.generator_bake("gbake 2 0",&mut Vec::new());restored.play();assert_eq!(trace(&mut restored,768),heard);
         command(&mut engine,"stop");assert!(!engine.cloud_touch("gcloud 2 move14 113 9000 10000 80"));
         for malformed in ["0,16384,0,100,0,14","0,10,10,100,0,13","0,-1,10,100,0,14"]{assert!(crate::cloud::Point::parse(malformed).is_none());}
+    }
+    #[test] fn mixed_pressure_targets_survive_hold_record_save_recipe_replay_and_bake() {
+        use crate::cloud::{Point,PressureTarget};
+        let mut engine=fixture();start(&mut engine);engine.play();engine.toggle_record(2);
+        command(&mut engine,"gcloud 2 touch14 96 8193 10001 35 1 1;gcloud 2 64 100 70 75 0 2;gcloud 2 0 127 64 110;gcloud 2 touch14 97 11001 9301 90 0 3;gcloud 2 112 127 80 77 1 4");
+        command(&mut engine,"gcloud 2 hold 1;gcloud 2 touch14 96 8193 10001 0;gcloud 2 64 100 70 0;gcloud 2 0 127 64 0;gcloud 2 touch14 97 11001 9301 0;gcloud 2 112 127 80 0");
+        let heard=trace(&mut engine,768);engine.toggle_record(2);assert!(!heard.is_empty());
+        let points=engine.tracks[2].clips[0].cloud_points.clone();
+        for target in [PressureTarget::Velocity,PressureTarget::Length,PressureTarget::Spread,PressureTarget::Probability,PressureTarget::Rate] {assert!(points.iter().any(|point|point.pressure_target==target));}
+        let saved=engine.undo_snapshot();assert!(saved.contains(",8193,10001,35,1,14,1"));assert!(saved.contains(",12900,9030,75,0,14,2"));assert!(saved.contains(",11001,9301,90,0,14,3"));assert!(saved.contains(",16383,10320,77,1,14,4"));
+        let mut restored=fixture();assert!(crate::persist::load(&mut restored,&saved));assert_eq!(restored.tracks[2].clips[0].cloud_points,points);
+        restored.play();assert_eq!(trace(&mut restored,768),heard);restored.stop(&mut Vec::new());
+        assert_eq!(crate::part_load::prepare_part("user",&restored.part_export(2)).unwrap().clip.cloud_points,points);
+        restored.generator_bake("gbake 2 0",&mut Vec::new());restored.play();assert_eq!(trace(&mut restored,768),heard);
+        for wire in ["0,40,80,100","0,40,80,100,1","0,8193,10001,80,1,14"] {
+            let point=Point::parse(wire).unwrap();assert_eq!(point.pressure_target,PressureTarget::Velocity);assert_eq!(point.wire(),wire);
+        }
+        for malformed in ["0,10,10,100,0,14,5","0,10,10,100,0,14,-1","0,10,10,100,0,13,1","0,10,10,100,0,14,1,0"] {assert!(Point::parse(malformed).is_none());}
+        for malformed in ["gcloud 2 touch14 96 0 0 80 0 5","gcloud 2 move14 96 0 0 80 0 5"] {assert!(!engine.cloud_touch(malformed));}
     }
     #[test] fn cloud_updates_cannot_reacquire_released_cleared_stopped_or_expired_contacts() {
         // Exercise each surface's ID range through the production command path.
@@ -162,7 +276,7 @@
         assert_eq!(crate::generator::Config::parse("0 32 64 1").unwrap().wire(),"0 32 64 1 0");
         assert!(crate::generator::Config::parse("16 127 96 1 0 128 64 64 64 64 64").is_none());
         let mut engine=fixture();start(&mut engine);
-        for message in ["gcloud 16 0 0 0 127","gcloud 2 128 0 0 127","gcloud 2 0 -1 0 127","gcloud 2 0 0 0 128","gcloud 2 0 0 0 127 2","gcloud 2 0 0 0 127 1 0"]{assert!(!engine.cloud_touch(message));}
+        for message in ["gcloud 16 0 0 0 127","gcloud 2 128 0 0 127","gcloud 2 0 -1 0 127","gcloud 2 0 0 0 128","gcloud 2 0 0 0 127 2","gcloud 2 0 0 0 127 1 5","gcloud 2 0 0 0 127 1 0 0"]{assert!(!engine.cloud_touch(message));}
         for contact in 0..32 {engine.cloud_touch(&format!("gcloud 2 {contact} 64 64 127"));}
         assert_eq!(engine.clouds[2].contacts.len(),crate::cloud::MAX_CONTACTS);
         let before=engine.undo_snapshot();for _ in 0..10 {engine.cloud_view(2);}assert_eq!(engine.undo_snapshot(),before);

@@ -77,7 +77,7 @@ function motifLaneLight(button: number): boolean {
     # restores normal recording ownership on the new track.
     source = source.replace('export function paintMotif(port: MotifPort | null): boolean {', '''export function paintMotif(port: MotifPort | null): boolean {
     if(editorPort&&editorPort.performanceTrack!==appState.activeTrack.index){
-        if(owner)motifFinish();
+        if(owner)motifFinish(recentDraft);
         if(owner){seqToast('Motif draft retained');detachMotif();}
         editorPort.performanceSet('motif_close','Close');editorPort=null;editorLane=-1;
         seqLedsInvalidate();appState.dirty=true;return false;

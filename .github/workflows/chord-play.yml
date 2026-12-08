@@ -56,6 +56,7 @@ jobs:
           npm ci
           npm run typecheck
           npm run build:browser
+          node browser-test/hb-chord-strings.mjs
           node browser-test/hb-euclidean-generator.mjs
           node browser-test/logic.mjs
           node ../dev/local/scale-microphone.test.mjs
@@ -94,9 +95,7 @@ jobs:
         if: steps.plan.outputs.mode == 'full'
         timeout-minutes: 5
         run: |
-          # The Azure mirror can stream packages too slowly to hit idle timeouts.
-          # Keep signed Ubuntu packages; use its primary archive on this runner.
-          printf 'https://archive.ubuntu.com/ubuntu\n' | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
+          bash scripts/select_ci_ubuntu_mirror.sh
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update -qq
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
           sudo ln -sf /usr/bin/aarch64-linux-gnu-gcc /usr/local/bin/aarch64-unknown-linux-gnu-gcc
@@ -120,7 +119,7 @@ jobs:
           python3 scripts/test_device_startup.py movy schwung
           bash movy/scripts/build-dsp.sh
           mkdir -p package/movy/configs
-          cp movy/module.json movy/ui.js movy/dist/dsp.so movy/web_ui.html movy/cloud-web.mjs movy/cloud-view.mjs movy/euclidean-web.mjs movy/generator-web.mjs package/movy/
+          cp movy/module.json movy/ui.js movy/dist/dsp.so movy/web_ui.html movy/cloud-web.mjs movy/cloud-view.mjs movy/euclidean-web.mjs movy/generator-web.mjs movy/harp-web.mjs package/movy/
           cp movy/src/module-configs/*.json package/movy/configs/
           cp movy/harmonybus-core-source.json package/movy/
           file package/movy/dsp.so | grep 'ARM aarch64'

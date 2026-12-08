@@ -1,5 +1,6 @@
 import { seqState } from '../seq/state.js';
 import { seqToast } from '../seq/render.js';
+import { seqCmdFlush } from '../seq/engine.js';
 import { motifSplash, motifFeedbackColor, clearMotifSplash } from './motif-feedback.js';
 /* The normal step-recorder gestures, with a motif destination instead of a
    song clip. Ownership survives page navigation; changing track closes safely. */
@@ -13,6 +14,7 @@ import type { PerformancePort } from './hb-performance.js';
 
 interface MotifPort extends PerformancePort { readonly ctl?: any; }
 let owner: MotifPort | null = null;
+let recentDraft = false;
 let row: number[] = [];
 let sampledAt = -Infinity;
 let pageOffset = 0;
@@ -46,6 +48,7 @@ function write(key: string, value: string): void {
 }
 export function motifEditing(): boolean { return owner !== null; }
 function detachMotif(): void {
+    recentDraft = false;
     owner = null;row = [];setStepRecTarget(null);markUiStateDirty();seqLedsInvalidate();appState.dirty = true;
 }
 export function motifFinish(cancel = false): void {
@@ -56,6 +59,35 @@ export function motifFinish(cancel = false): void {
     detachMotif();
 }
 export function motifAction(port: MotifPort, key: string): boolean {
+    if (key === 'motif_recent') {
+        const track = port.performanceTrack;
+        if (track === undefined || track !== appState.activeTrack.index || !motifEditorFor(track)) return false;
+        if (owner || seqState.recording || seqState.countingIn || seqState.stepAutoMode) {
+            seqToast('Finish recording/edit');return true;
+        }
+        if (port.performanceGet('motif_recent_format') !== 'mr1') {
+            seqToast('Update HarmonyBus');return true;
+        }
+        const currentRow = port.performanceGet('motif_row').split(',');
+        if (currentRow.length !== 41 || Number(currentRow[0]) >= 0) {
+            seqToast('Finish existing draft');return true;
+        }
+        seqCmdFlush();
+        const phrase = host_module_get_param('capture_motif_' + track);
+        if (typeof phrase !== 'string' || !phrase.startsWith('mr1|') || !phrase.endsWith('!')) {
+            seqToast(typeof phrase === 'string' && phrase.startsWith('error:') ? phrase.slice(6) : 'Phrase unavailable');
+            return true;
+        }
+        port.performanceSet('motif_recent_draft', phrase);
+        const applied = port.performanceGet('motif_row').split(',');
+        if (applied.length !== 41 || !/^\d+$/.test(applied[0])) {
+            seqToast(port.performanceGet('motif_status'));return true;
+        }
+        motifAction(port, 'motif_record'); // Adopt the native draft in the ordinary step editor.
+        recentDraft = owner !== null;
+        if (recentDraft) seqToast('Last phrase: Set anchor');
+        return true;
+    }
     if(key==='motif_copy'){
         if(owner||seqState.recording||seqState.countingIn||seqState.stepAutoMode){seqToast('Finish recording/edit');return true;}
         port.performanceSet('motif_copy','Copy to Slot');
@@ -108,7 +140,7 @@ export function motifStep(data: number[], port: MotifPort | null): boolean {
 export function paintMotif(port: MotifPort | null): boolean {
     if(owner){
         if(owner.performanceTrack!==appState.activeTrack.index){
-            motifFinish();
+            motifFinish(recentDraft);
             if(owner){seqToast('Motif draft retained on previous track');detachMotif();}
             return false;
         }

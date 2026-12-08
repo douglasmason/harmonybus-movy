@@ -8,7 +8,31 @@ impl Engine {
     }
     /// A contact belongs to one track and one input surface; up never re-targets.
     pub fn cloud_touch(&mut self,message:&str)->bool {
-        let clear:Vec<_>=message.split_whitespace().collect();
+        let mut clear:Vec<_>=message.split_whitespace().collect();
+        // Remote movement is leased to a particular capture, not merely a track.
+        if clear.get(2)==Some(&"bound") {
+            if clear.len()<5||!matches!(clear[4],"shift"|"shiftby"|"shiftxy"|"center"){return false;}
+            let (Ok(track),Ok(capture))=(clear[1].parse::<usize>(),clear[3].parse::<u32>()) else{return false;};
+            if capture==0||!self.clouds.get(track).is_some_and(|runtime|runtime.holding()&&runtime.capture_id==capture){return false;}
+            clear.drain(2..4);
+        }
+        // One gesture packet moves both axes before the musical sampler can run.
+        if clear.get(2)==Some(&"shiftxy") {
+            if clear.len()!=6||!matches!(clear[5],"0"|"1"){return false;}
+            let (Ok(track),Ok(horizontal),Ok(vertical))=(clear[1].parse::<usize>(),clear[3].parse::<i32>(),clear[4].parse::<i32>()) else{return false;};
+            if track>=NUM_TRACKS||![horizontal,vertical].iter().all(|value|(-16383..=16383).contains(value))||!self.generator_explore[track].is_some_and(|state|state.current.is_cloud())||!self.clouds[track].holding(){return false;}
+            let runtime=&mut self.clouds[track];
+            runtime.shift_held(0,horizontal,true,clear[5]=="1");
+            runtime.shift_held(1,vertical,true,clear[5]=="1");return true;
+        }
+        if matches!(clear.get(2),Some(&"shift")|Some(&"shiftby")|Some(&"center")) {
+            let Ok(track)=clear[1].parse::<usize>() else{return false;};
+            if track>=NUM_TRACKS||!self.generator_explore[track].is_some_and(|state|state.current.is_cloud()){return false;}
+            if clear[2]=="center" {return clear.len()==3&&self.clouds[track].center_held();}
+            if clear.len()!=6||!matches!(clear[3],"x"|"y")||!matches!(clear[5],"0"|"1"){return false;}
+            let Ok(value)=clear[4].parse::<i32>() else{return false;};
+            return self.clouds[track].shift_held(usize::from(clear[3]=="y"),value,clear[2]=="shiftby",clear[5]=="1");
+        }
         if clear.len()==4&&clear[2]=="hold" {
             let Ok(track)=clear[1].parse::<usize>() else{return false;};
             if track>=NUM_TRACKS||!matches!(clear[3],"0"|"1")||!self.generator_explore[track].is_some_and(|state|state.current.is_cloud()){return false;}
@@ -16,20 +40,24 @@ impl Engine {
             return self.clouds[track].hold(clear[3]=="1",self.master_tick);
         }
         if clear.len()==3&&clear[2]=="clear" {
-            if let Ok(track)=clear[1].parse::<usize>() {if track<NUM_TRACKS {self.clouds[track]=crate::cloud::Runtime{field:true,..Default::default()};return true;}}return false;
+            if let Ok(track)=clear[1].parse::<usize>() {if track<NUM_TRACKS {self.cloud_operation_cancels|=1<<track;self.cloud_operation_starts&=!(1<<track);self.clouds[track]=crate::cloud::Runtime{field:true,..Default::default()};return true;}}return false;
         }
         let precise=matches!(clear.get(2),Some(&"touch14")|Some(&"move14"));
         let moving=matches!(clear.get(2),Some(&"move")|Some(&"move14"));
         let fields:Vec<u32>=clear.iter().enumerate().filter(|(index,_)|*index>0&&(!(moving||precise)||*index!=2)).map(|(_,value)|value.parse()).collect::<Result<_,_>>().unwrap_or_default();
-        if !matches!(fields.len(),5|6)||fields[0]>=NUM_TRACKS as u32||fields[1]>127||fields[2..4].iter().any(|value|*value>if precise {16383}else{127})||fields[4]>127{return false;}
+        if !matches!(fields.len(),5|6|7)||fields[0]>=NUM_TRACKS as u32||fields[1]>127||fields[2..4].iter().any(|value|*value>if precise {16383}else{127})||fields[4]>127{return false;}
         let Some(activity)=crate::cloud::Activity::parse(*fields.get(5).unwrap_or(&0)) else{return false;};
+        let Some(pressure_target)=crate::cloud::PressureTarget::parse(*fields.get(6).unwrap_or(&0)) else{return false;};
         let track=fields[0] as usize;
         if !self.generator_explore[track].is_some_and(|state|state.current.is_cloud()){return false;}
         // Updates never acquire a contact. Stop, Clear, release and expiry are
         // boundaries that an old pressure packet or browser heartbeat cannot undo.
-        if moving&&!self.clouds[track].contacts.iter().any(|contact|contact.id==fields[1] as u8&&self.master_tick.saturating_sub(contact.refreshed)<192&&self.frame_now.saturating_sub(contact.frame)<self.clock.sample_rate() as u64*2){return false;}
-        if precise {self.clouds[track].touch_xy(fields[1] as u8,fields[2] as u16,fields[3] as u16,fields[4] as u8,activity,self.master_tick,self.frame_now,true)}
-        else {self.clouds[track].touch(fields[1] as u8,fields[2] as u8,fields[3] as u8,fields[4] as u8,activity,self.master_tick,self.frame_now)}
+        let existing=self.clouds[track].contacts.iter().any(|contact|contact.id==fields[1] as u8&&self.master_tick.saturating_sub(contact.refreshed)<192&&self.frame_now.saturating_sub(contact.frame)<self.clock.sample_rate() as u64*2);
+        if moving&&!existing{return false;}
+        let scale=if precise {1}else{crate::cloud::XY_LEGACY_SCALE};
+        let starting=fields[4]>0&&!moving&&!existing;
+        let accepted=self.clouds[track].touch_expression(fields[1] as u8,fields[2] as u16*scale,fields[3] as u16*scale,fields[4] as u8,activity,pressure_target,self.master_tick,self.frame_now,precise);
+        if accepted&&starting {self.cloud_operation_starts|=1<<track;}accepted
     }
     fn cloud_capture(&mut self,track:usize,slot:usize,pos:u32) {
         let Some(state)=self.generator_explore[track].filter(|state|state.current.is_cloud()) else{return;};
@@ -117,5 +145,24 @@ impl Engine {
             }
         }
         Ok(())
+    }
+}
+
+impl Engine {
+    /// Bounded edge mailbox preserves a stroke shorter than one audio block.
+    pub fn cloud_operation_inputs(&mut self)->[u8;16] {
+        self.cloud_expire_contacts();
+        let starts=std::mem::take(&mut self.cloud_operation_starts);
+        let cancels=std::mem::take(&mut self.cloud_operation_cancels);
+        std::array::from_fn(|track| {
+            let active=self.generator_explore[track].is_some_and(|state|state.current.is_cloud());
+            u8::from(active)|if starts&(1<<track)!=0 {2}else{0}|
+            if self.clouds[track].contacts.iter().any(|contact|self.master_tick.saturating_sub(contact.refreshed)<192){4}else{0}|
+            if cancels&(1<<track)!=0 {8}else{0}
+        })
+    }
+    pub fn cloud_operation_apply(&mut self,track:usize,operation:crate::cloud::Operation) {
+        self.clouds[track].hold_operation(operation.hold,self.master_tick);
+        self.clouds[track].operation_shift=operation.shift;
     }
 }

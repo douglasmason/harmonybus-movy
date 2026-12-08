@@ -18,6 +18,10 @@ def patch_source_routing(root: Path) -> None:
     source = replace_once(source, 'pub struct Engine {', '''pub struct Engine {
     pub source_routes: [crate::source_route::Route; NUM_TRACKS],
     pub source_position_inputs: crate::position_inputs::Inputs,
+    source_duck_targets: u16,
+    rhythm_feedback_targets: u16,
+    rhythm_feedback: [crate::source_route::RhythmFeedback; NUM_TRACKS],
+    source_duck_remaining: [u16; NUM_TRACKS],
     source_cursors: [crate::source_route::Cursor; NUM_TRACKS],
     source_positions: [u32; NUM_TRACKS],
     source_playing_slots: [Option<usize>; NUM_TRACKS],
@@ -27,6 +31,10 @@ def patch_source_routing(root: Path) -> None:
     source_automation_mask: [u8; NUM_TRACKS],''')
     source = replace_once(source, '            hb_weave:', '''            source_routes: [Default::default(); NUM_TRACKS],
             source_position_inputs: Default::default(),
+            source_duck_targets: 0,
+            rhythm_feedback_targets: 0,
+            rhythm_feedback: [Default::default(); NUM_TRACKS],
+            source_duck_remaining: [0; NUM_TRACKS],
             source_cursors: [Default::default(); NUM_TRACKS],
             source_positions: [0; NUM_TRACKS],
             source_playing_slots: [None; NUM_TRACKS],
@@ -35,22 +43,37 @@ def patch_source_routing(root: Path) -> None:
             source_automation_cache: [[None;8];NUM_TRACKS],
             source_automation_mask: [0; NUM_TRACKS],
             hb_weave:''')
+    source = replace_once(source, '        if self.master_tick % crate::TICKS_PER_BAR as u64 == 0 {\n', '        if self.master_tick % crate::TICKS_PER_BAR as u64 == 0 {\n            self.rhythm_feedback.fill(Default::default());\n')
     source = replace_once(source, '                if let Some(slot) = t.queued_slot.take() {', '''                if let Some(slot) = t.queued_slot.take() {
                     self.source_automation_seen.fill(None);
                     for actor in 0..NUM_TRACKS {
+                        if actor==index || self.source_routes[actor].duck_source(actor).is_some_and(|source|source.track==index) {
+                            self.source_duck_remaining[actor]=0;
+                        }
                         if actor==index || self.source_cursors[actor].source.is_some_and(|source|source.track==index) {
                             self.source_cursors[actor]=Default::default();
                         }
                     }''')
-    source = replace_once(source, '    fn start_transport(&mut self) {', '    fn start_transport(&mut self) {\n        self.source_cursors.fill(Default::default());\n        self.source_automation_seen.fill(None);')
+    source = replace_once(source, '    fn start_transport(&mut self) {', '    fn start_transport(&mut self) {\n        self.source_cursors.fill(Default::default());\n        self.source_automation_seen.fill(None);\n        self.source_duck_remaining.fill(0);')
     source = replace_once(source, '        if self.count_in_left == 0 {\n            for ti in 0..NUM_TRACKS {', '''        if self.count_in_left == 0 {
             for ti in 0..NUM_TRACKS {
                 self.source_positions[ti]=self.tracks[ti].pos_tick;
                 self.source_playing_slots[ti]=self.tracks[ti].playing_slot.filter(|_|!self.tracks[ti].muted);
             }
+            let rhythm_events_start=out.len();
             self.source_automation_tick(out);
             self.source_grid_tick(out);
             for ti in 0..NUM_TRACKS {''')
+    source = replace_once(source, """                    self.step_tick(ti, out);
+                }
+            }
+""", """                    self.step_tick(ti, out);
+                }
+            }
+            if self.rhythm_feedback_targets!=0 {
+                self.finish_source_rhythm(&mut out[rhythm_events_start..]);
+            }
+""")
     source = source.replace('if self.gates[gi].track == ti as u8 {', 'if self.gates[gi].clock_track == ti as u8 {')
     source = source.replace('if self.gates[gi].track==ti as u8 {', 'if self.gates[gi].clock_track==ti as u8 {')
     source = replace_once(source, 'if !self.tracks[ti].muted {\n                        out.push(OutEvent::PolyPressure', 'if !self.tracks[gate.track as usize].muted {\n                        out.push(OutEvent::PolyPressure')
@@ -79,14 +102,14 @@ impl Engine {
 ''' + emission + '\n    }\n}\n'
     source = source[:begin] + '''                        let duration=weave.map_or_else(||hb_window.map_or(n.gate.max(1),|window|window.duration(n.gate)),|(_,gate)|gate);
                         if n.vel>0 {crate::source_route::RhythmAttack::accept(&mut source_duration,n.pitch,duration);}
-                        if !self.source_routes[ti].enabled || joint_recording_here {
+                        if !self.source_routes[ti].enabled || (joint_recording_here && !self.head_motion_capture_active(ti)) {
                             self.emit_clip_note(ti,ti,slot,n,weave.map(|(_,gate)|gate),hb_window,hb_rhythm,humanize.time_active(ti),ti,out);
                         }''' + source[end:]
     source = replace_once(source, '            if !muted {\n                    let len =', '            let mut source_duration: Option<crate::source_route::RhythmAttack> = None;\n            if !muted {\n                    let len =')
     source = replace_once(source, '                // Advance + wrap inside the loop window', '''                if let Some(rhythm)=source_duration.as_ref() { self.source_attack(ti,slot,rhythm,out); }
                 // Advance + wrap inside the loop window''')
     source = replace_once(source, '    pub fn stop(&mut self, out: &mut Vec<OutEvent>) {',
-        '    pub fn stop(&mut self, out: &mut Vec<OutEvent>) {\n        self.source_automation_release(out);')
+        '    pub fn stop(&mut self, out: &mut Vec<OutEvent>) {\n        self.rhythm_feedback.fill(Default::default());\n        self.source_duck_remaining.fill(0);\n        self.source_automation_release(out);')
     source = replace_once(source, '            let base = self.tracks[track].lane_base[lane as usize];',
         '            if self.source_automation_mask[track] & (1 << lane) != 0 {continue;}\n            let base = self.tracks[track].lane_base[lane as usize];')
     for signature, notification in (
@@ -116,6 +139,7 @@ impl Engine {
     source += '\n' + (assets / 'source_grid.rs').read_text()
     source += '\n' + (assets / 'source_grid_tests.rs').read_text()
     path.write_text(source)
+
     path = core / 'grid.rs'
     source = path.read_text()
     source = replace_once(source, 'let next=if state.muted {0} else {state.playing_slot.map_or(0,|slot|mask(&state.clips[slot],state.pos_tick))};',
@@ -133,7 +157,7 @@ impl Engine {
         if *route != Default::default() {s.push_str(&format!("sr {}\\n",route.message(actor)));}
     }
     for (ti, t) in engine.tracks.iter().enumerate() {''')
-    source = replace_once(source, '    engine.host_transport_attached = false;', '    engine.host_transport_attached = false;\n    engine.source_routes.fill(Default::default());\n    engine.source_automation_invalidate();')
+    source = replace_once(source, '    engine.host_transport_attached = false;', '    engine.host_transport_attached = false;\n    engine.source_routes.fill(Default::default());\n    engine.reset_source_duck();\n    engine.source_automation_invalidate();')
     source = replace_once(source, '            Some("swing") => {', '            Some("sr") => {engine.source_route_set(&it.collect::<Vec<_>>().join(" "));}\n            Some("swing") => {')
     path.write_text(source)
     # A configured source route replaces the clip side of Joint Follow/Guide,
@@ -172,12 +196,14 @@ impl Engine {
     path = root / 'src/seq/joint-panels.ts'
     source = "import { overviewParameters, overviewHierarchy, overviewGet, overviewKey, resetOverview } from './source-overview.js';\nimport { sourceParameters, sourceKeys, sourcePanelGet, sourcePanelSet } from './source-panels.js';\n" + path.read_text()
     source = replace_once(source, 'export const jointParameters=[...setup,...recording,...participation,...display];', 'export const jointParameters=[...setup,...recording,...participation,...display,...sourceParameters];')
+    source = replace_once(source, "].map(key=>actorKey(role,key));\n        hierarchy.levels['joint_rhythm_'+role]",
+                                "].map(key=>actorKey(role,key));\n        rhythmKeys.push(allSourceKeys[36],allSourceKeys[21]);\n        hierarchy.levels['joint_rhythm_'+role]")
     source = replace_once(source, "        root.params.push({level:'joint_rhythm_'+role});", '''        const sourceLevel='joint_sources_'+role;
         const allSourceKeys=sourceKeys(role);
         const routeKeys=[...allSourceKeys.slice(0,6),allSourceKeys[20],allSourceKeys[21]];
         const automationKeys=[...allSourceKeys.slice(8,12),allSourceKeys[19],allSourceKeys[22],allSourceKeys[23]];
         const gestureKeys=allSourceKeys.slice(16,18);
-        const expressionKeys=[...allSourceKeys.slice(6,8),allSourceKeys[18],allSourceKeys[26]];
+        const expressionKeys=[...allSourceKeys.slice(6,8),allSourceKeys[18],allSourceKeys[3],allSourceKeys[4],allSourceKeys[20],...allSourceKeys.slice(34,36)];
         const expressionLevel='joint_source_expression_'+role;
         hierarchy.levels[expressionLevel]={name:name+' Source Expression',knobs:expressionKeys,params:expressionKeys.map(key=>({key}))};
         hierarchy.levels['joint_actor_'+role].params.push({level:expressionLevel});
@@ -200,6 +226,11 @@ impl Engine {
         hierarchy.levels[positionLevel]={name:name+' Sequence Position',knobs:positionKeys,params:positionKeys.map(key=>({key}))};
         hierarchy.levels['joint_actor_'+role].params.push({level:positionLevel});
         root.params.push({level:positionLevel});
+        const headsLevel='joint_source_heads_'+role;
+        const headsKeys=allSourceKeys.slice(26,34);
+        hierarchy.levels[headsLevel]={name:name+' MIDI Event Heads',knobs:headsKeys,params:headsKeys.map(key=>({key}))};
+        hierarchy.levels['joint_actor_'+role].params.push({level:headsLevel});
+        root.params.push({level:headsLevel});
         hierarchy.levels[sourceLevel]={name:name+' Sources',knobs:routeKeys,params:[...routeKeys.map(key=>({key})),{level:expressionLevel}]};
         hierarchy.levels['joint_actor_'+role].params.push({level:sourceLevel});
         root.params.push({level:sourceLevel});
@@ -222,3 +253,15 @@ impl Engine {
     for relative in ('src/seq/constants.ts', 'engine/crates/movy-dsp/src/lib.rs'):
         path = root / relative
         path.write_text(path.read_text().replace('0.71.0-hb209-field5', '0.71.0-hb214-hbrender1'))
+
+
+def finish_source_feedback(root: Path) -> None:
+    """Attach the display to the final shared Joint renderer and its existing refresh."""
+    path: Path = root / 'src/seq/joint-play.ts'
+    assets: Path = Path(__file__).resolve().parents[1] / 'integration/actor-source'
+    (path.parent / 'rhythm-feedback.ts').write_text((assets / 'rhythm-feedback.ts').read_text())
+    source: str = "import {drawRhythmFeedback,tickRhythmFeedback} from './rhythm-feedback.js';\n" + path.read_text()
+    source = replace_once(source, 'page.tick();paintJointKnobs(page);', 'page.tick();paintJointKnobs(page);tickRhythmFeedback(baseTrack(),page);')
+    source = replace_once(source, "    page.render('Joint G'+(appState.focusGroup+1));",
+                          "    page.render('Joint G'+(appState.focusGroup+1));\n    drawRhythmFeedback(baseTrack(),page);")
+    path.write_text(source)

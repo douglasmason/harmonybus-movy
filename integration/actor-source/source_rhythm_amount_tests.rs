@@ -33,6 +33,34 @@ mod source_rhythm_amount_tests {
     }
 
     #[test]
+    fn offbeat_relation_round_trips_with_event_heads_and_ducking() {
+        use crate::source_route::{Alignment, Route};
+        let mut engine=fixture(0,100);
+        let mut route=engine.source_routes[3];
+        route.alignment=Alignment::EventHeads;
+        route.head_mode=2;
+        route.head_first_offset=3;
+        route.head_spray=4;
+        route.head_seed=29;
+        route.duck_depth=61;
+        route.duck_release=3;
+        let legacy=route.message(3);
+        assert_eq!(legacy.split_whitespace().count(),37);
+        assert_eq!(Route::parse(&legacy),Some((3,route)));
+        route.rhythm_answer=true;
+        let enabled=route.message(3);
+        assert_eq!(enabled,format!("{legacy} 1"));
+        assert!(engine.source_route_set(&enabled));
+        assert!(!engine.source_route_set(&format!("{legacy} 2")));
+        assert_eq!(engine.source_routes[3],route);
+        let mut reopened=fixture(0,100);
+        assert!(crate::persist::load(&mut reopened,&engine.undo_snapshot()));
+        assert_eq!(reopened.source_routes[3],route);
+        assert!(reopened.source_route_set(&legacy));
+        assert_eq!(reopened.source_routes[3].message(3),legacy);
+    }
+
+    #[test]
     fn answer_offbeats_preserves_own_accents_and_is_order_independent() {
         for donor in [0,4] {
             let mut engine=fixture(donor,100);let mut route=engine.source_routes[3];route.rhythm_answer=true;

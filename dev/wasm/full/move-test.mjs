@@ -41,6 +41,73 @@ test('direct play-mode choices retain device Back history, playback and saved pe
   assert.equal((await service.save({})).payload.ui.move.context.performance,6,'Clips retains its performance owner');
   await choose(1);await cc(50);await midi([176,14,1]);await cc(3);await until(()=>frame.mode===2);
   assert.deepEqual(errors,[],'device and dropdown mode selection share one state');
+  // A follower phrase survives a Finder round trip and still commits via ordinary Capture.
+  await send({type:'set_param',key:'ch2:midi_fx1:travel_map',value:'Relative'});
+  assert.equal(service.read('ch2:midi_fx1:travel_map'),'Relative');
+  await choose(1);await cc(42);await until(()=>frame.track===1);
+  for(const pad of [68,70,72]){
+   await midi([144,pad,100]);await midi([128,pad,0]);
+  }
+  const pitchClasses=Number(service.read('capture_pitch_classes_1'));
+  assert(pitchClasses>0 && (pitchClasses & (pitchClasses-1))!==0,'multiple pitch classes buffered');
+  const beforeFinder=service.read('persistent_state');
+  await choose(8);
+  await send({type:'move_scale_mic',action:'layout',value:'piano'});
+  await send({type:'move_scale_mic',action:'recentPhrase'});
+  await until(()=>frame.scaleFinding.latchedNotes===pitchClasses);
+  assert.equal(service.read('persistent_state'),beforeFinder);
+  await cc(51);await until(()=>frame.mode===1);
+  assert.equal(Number(service.read('capture_pitch_classes_1')),pitchClasses);
+  const motifSource=service.read('capture_motif_1');
+  assert.match(motifSource,/^mr1\|[0-9a-f|]+!$/);
+  await choose(2);
+  assert.equal(service.read('capture_motif_1'),motifSource,'entering Motif Play keeps the original ordered phrase');
+  await cc(51);await until(()=>frame.mode===1);
+  assert.equal(service.read('capture_motif_1'),motifSource,'Back keeps the ordinary Capture source');
+  // Reuse the same physical-pad phrase as an Event Heads pitch donor.
+  await choose(0);
+  assert.equal(service.read('capture_motif_1'),motifSource);
+  const donorPreview=service.read('fill_preview_1_8_1_1_1_3');
+  assert.match(donorPreview,/^[0-9a-f]+\|384\|/);
+  const targetBefore=service.read('fill_target_2_7');
+  await midi([176,14,1]);await midi([176,75,1]); // Clips Setup, Fill
+  await midi([176,72,127]); // K2 one click left from C1
+  for(let turn=0;turn<3;turn++)await midi([176,76,1]); // Sequence to Event Heads
+  await wait(180);
+  assert.equal(service.read('fill_target_2_7'),targetBefore,'preview leaves the target intact');
+  await midi([144,83,100]);await midi([128,83,0]); // Comp row, eighth clip
+  assert.match(service.read('part_result'),/^Filled/);
+  assert.notEqual(service.read('fill_target_2_7'),targetBefore);
+  assert.equal(service.read('capture_motif_1'),motifSource,'filling preserves the original take');
+  assert.match(service.read('fill_preview_2_7_1_8_1_0'),/^[0-9a-f]+\|384\|/,
+   'the same performance can still supply the rhythm for the newly filled clip');
+  const libraryTarget=service.read('fill_target_2_6');
+  for(let turn=1;turn<16;turn++)await midi([176,71,1]); // Comp Library
+  await midi([176,72,1]); // Quarters
+  await midi([176,76,127]);await midi([176,76,127]); // Original -> Fit -> Sequence
+  await midi([176,73,127]);await midi([176,74,127]); // T2, Recent
+  await wait(180);
+  const libraryPreview=service.read('fill_preview_16_1_1_8_1_0');
+  assert.match(libraryPreview,/^[0-9a-f]+\|384\|/);
+  assert.equal(service.read('fill_target_2_6'),libraryTarget);
+  await midi([144,82,100]);await midi([128,82,0]);
+  assert.match(service.read('part_result'),/^Filled/);
+  assert.notEqual(service.read('fill_target_2_6'),libraryTarget);
+  assert.equal(service.read('capture_motif_1'),motifSource,'the library fill leaves the original Capture available');
+  // The jog changes dynamics on the physical Fill controller, before the next pad write.
+  await midi([176,14,2]);await wait(180);
+  const mixedPreview=service.read('fill_preview_16_1_1_8_1_0_0_0_50').split('|');
+  assert.notEqual(mixedPreview[3],libraryPreview.split('|')[3]);
+  await midi([144,81,100]);await midi([128,81,0]); // Comp row, sixth clip
+  assert.match(service.read('part_result'),/^Filled/);
+  assert.equal(service.read('fill_preview_2_5_0_0_1_2').split('|')[3],mixedPreview[3],
+   'written note timing, pitches, gates and per-voice velocities match the 50% preview');
+  assert.equal(service.read('capture_motif_1'),motifSource);
+  await cc(51);await choose(1);
+  await cc(52);
+  assert.equal(Number(service.read('motif_clip_info_1').split(',')[4]),3);
+  assert.equal(service.read('capture_pitch_classes_1'),'0');
+  assert.deepEqual(errors,[]);
  }finally{service.socket.close();}
 });
 
