@@ -85,7 +85,7 @@ export function tickChord():void{
     path = core / 'engine.rs'
     source = replace_once(path.read_text(), 'pub struct Engine {', 'pub struct Engine {\n    pub clouds:[crate::cloud::Runtime;16],pub cloud_operation_starts:u16,pub cloud_operation_cancels:u16,')
     source = replace_once(source, '            generator_explore:', '            clouds:std::array::from_fn(|_|Default::default()),cloud_operation_starts:0,cloud_operation_cancels:0,\n            generator_explore:')
-    source = replace_once(source, '                        let mut modified = modified;', '                        let mut modified = modified || self.tracks[ti].clips[slot].recipe.as_ref().is_some_and(|recipe|matches!(recipe.name.as_str(),"Bass-Cloud"|"Follower-Cloud"));')
+    source = replace_once(source, '                        let mut modified = modified;', '                        let mut modified = modified || self.tracks[ti].clips[slot].recipe.as_ref().is_some_and(|recipe|matches!(recipe.name.as_str(),"Bass-Cloud"|"Follower-Cloud"|crate::clip_fill::RECORDED_XY_RECIPE));')
     source = replace_once(source, '    pub fn stop(&mut self, out: &mut Vec<OutEvent>) {', '    pub fn stop(&mut self, out: &mut Vec<OutEvent>) {\n        self.cloud_operation_cancels=u16::MAX;self.cloud_operation_starts=0;self.clouds=std::array::from_fn(|_|Default::default());')
     source = replace_once(source, '        self.frame_now += frames as u64;', '        self.frame_now += frames as u64;self.cloud_expire_contacts();')
     source += '\n' + (assets / 'cloud_engine.rs').read_text()

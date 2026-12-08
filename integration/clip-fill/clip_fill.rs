@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use std::hash::{Hash,Hasher};
 use crate::part_load::{PreparedPart,PartLanes,prepare_part,remap_part_lanes};
 
+pub(crate) const RECORDED_XY_RECIPE: &str = "Recorded-XY";
+
 /// Rhythm donors contribute one gate and one velocity per onset, regardless of polyphony.
 pub(crate) type RhythmAttacks = BTreeMap<u32,(u32,u8)>;
 pub(crate) fn merge_attack(attacks:&mut RhythmAttacks,tick:u32,gate:u32,velocity:u8) {
@@ -100,11 +102,11 @@ impl Engine {
         if self.track_is_drum(actor) {return Err("Recorded XY needs a melodic actor");}
         let motion=&self.tracks[actor].clips[slot];
         let route=self.source_routes[actor];
-        if !motion.exists() || !route.enabled || route.alignment!=crate::source_route::Alignment::EventHeads
-            || route.rhythm_amount!=100 {return Err("Choose an Event Heads actor with full rhythm following");}
+        if !motion.exists() || !route.enabled || route.alignment!=crate::source_route::Alignment::EventHeads {
+            return Err("Choose an Event Heads actor with recorded XY");
+        }
         if route.duck_source(actor).is_some(){return Err("Turn off velocity ducking for Recorded XY Bake");}
-        // This first parity contract is intentionally narrow: every event must
-        // have exactly one deterministic donor clock and its captured 14-bit XY.
+        // Every accepted attack needs a reproducible rhythm and its captured XY.
         if route.expression.is_some()||route.note_ops.is_some()||route.grid_holds.is_some()
             ||route.gestures.is_some()||route.instrument.is_some()||route.hb_render.is_some() {
             return Err("Bake routed expression/operations separately");
@@ -115,6 +117,14 @@ impl Engine {
         let source_clip=&self.tracks[source.track].clips[source.slot];
         let rhythm_clip=&self.tracks[rhythm_source.track].clips[rhythm_source.slot];
         if !source_clip.exists()||!rhythm_clip.exists(){return Err("Missing source clip");}
+        if self.humanize.time_active(actor) || (route.rhythm_amount>0 && self.humanize.time_active(rhythm_source.track))
+            || (self.humanize.velocity>0 && self.humanize.tracks & (1<<actor)!=0) {
+            return Err("Turn off Humanize on the bake clocks");
+        }
+        if (!self.drum_output(actor) && self.hb_rhythm[actor].enabled())
+            || (route.rhythm_amount>0 && !self.drum_output(rhythm_source.track) && self.hb_rhythm[rhythm_source.track].enabled()) {
+            return Err("Use straight Render Rhythm for Recorded XY Bake");
+        }
         let duration=bars as u32*16*TICKS_PER_STEP;
         if duration==0 || duration!=motion.length_ticks() || duration!=rhythm_clip.length_ticks()
             || motion.loop_start_ticks()!=0 || rhythm_clip.loop_start_ticks()!=0
@@ -127,26 +137,39 @@ impl Engine {
             ||!rhythm_clip.shared_events.is_empty()||rhythm_clip.notes.iter().any(|note|note.suppress||note.rendered) {
             return Err("Use a plain unmodified rhythm clip for exact Bake");
         }
+        if motion.generator.is_some() || !motion.trigs.is_empty() || !motion.grid_gates.is_empty()
+            || !motion.operation_intervals.is_empty() || !motion.locks.is_empty()
+            || motion.notes.iter().any(|note|note.suppress || note.rendered) {
+            return Err("Use plain actor notes and recorded XY for exact Bake");
+        }
         if source_clip.notes.iter().any(|note|note.suppress || note.rendered ||
             (!note.actions.as_ref().is_some_and(crate::recorded_actions::chord_selection)
                 &&note.input_key.or(source_clip.input_key).is_none())) {
             return Err("Recorded XY pitch source needs saved input keys");
         }
         let pitch=source_clip;
-        let mut attacks=std::collections::BTreeMap::<u32,u32>::new();
-        for note in &rhythm_clip.notes {
-            if note.vel==0 || note.tick>=duration {continue;}
-            if route.rhythm_pitch.is_some_and(|pitch|pitch!=note.pitch){continue;}
-            let gate=attacks.entry(note.tick).or_insert(0);
-            *gate=(*gate).max(note.gate.max(1));
+        let mut attacks=BTreeMap::<u32,&crate::clip::Note>::new();
+        for (clip, donor) in [(rhythm_clip,true),(motion,false)] {
+            for note in &clip.notes {
+                if note.vel==0 || note.tick>=duration {continue;}
+                if donor && route.rhythm_pitch.is_some_and(|pitch|pitch!=note.pitch) {continue;}
+                let swing=self.swing_delay(note.step,clip.scale_num,clip.scale_den);
+                let tick=crate::clip_tools::playback_tick(note,clip.quant,swing,duration,duration);
+                if route.follows_rhythm(actor,slot,tick)!=donor {continue;}
+                // The live clock uses the longest eligible gate on this tick.
+                // Keep its unswung anchor so normal clip playback applies swing once.
+                let selected=attacks.entry(tick).or_insert(note);
+                if note.gate>selected.gate {*selected=note;}
+            }
         }
-        if attacks.is_empty(){return Err("Rhythm clip has no eligible attacks");}
+        if attacks.is_empty(){return Err("Selected rhythm has no eligible attacks");}
         let mut result=Clip::new();
         result.length_steps=(bars*16) as u16;
         result.input_key=pitch.input_key;result.transpose=pitch.transpose;
         result.recipe=motion.recipe.clone();
+        result.shared_events.extend(motion.shared_events.iter().filter(|event|event.kind!=3).copied());
         let mut previous=None;
-        for (ordinal,(tick,gate)) in attacks.into_iter().enumerate() {
+        for (ordinal,(tick,attack)) in attacks.into_iter().enumerate() {
             // Captured at exactly this accepted attack, not interpolated from
             // the nearest other finger sample. Otherwise Bake would silently
             // infer unheard notes during a muted/missing donor interval.
@@ -177,9 +200,9 @@ impl Engine {
                 for original in pitch.notes.iter().filter(|note|note.tick==selected&&note.vel>0&&!note.rendered) {
                     if seen[original.pitch as usize]{continue;}seen[original.pitch as usize]=true;
                     if result.notes.len()>=MAX_NOTES{return Err("Recorded XY Bake exceeds note capacity");}
-                    let mut note=original.clone();note.tick=tick;
-                    note.step=(tick/TICKS_PER_STEP) as u16;
-                    note.gate=gate;
+                    let mut note=original.clone();note.tick=attack.tick;
+                    note.step=attack.step;
+                    note.gate=attack.gate.max(1);
                     note.vel=destination.as_ref().map_or(100,|entry|entry.vel);
                     note.actions=destination.as_ref().and_then(|entry|entry.actions);
                     note.pressure=destination.as_ref().map_or_else(Vec::new,|entry|entry.pressure.clone());
@@ -193,6 +216,7 @@ impl Engine {
         if result.notes.is_empty(){return Err("Recorded XY had no sounding notes");}
         let mut hash=std::collections::hash_map::DefaultHasher::new();
         request.hash(&mut hash);route.message(actor).hash(&mut hash);
+        self.swing_pct.hash(&mut hash);
         crate::motif_load::fingerprint(source_clip).hash(&mut hash);
         crate::motif_load::fingerprint(rhythm_clip).hash(&mut hash);
         crate::motif_load::fingerprint(motion).hash(&mut hash);
@@ -404,7 +428,11 @@ impl Engine {
                 if !settings.mapped(){return Err("Destination needs Relative or Split mapping");}
             }
             let recipe=plan.clip.recipe.get_or_insert(crate::clip_recipe::Recipe{name:"Clip-Fill".into(),settings,gate:100});
-            if plan.lanes.is_none() && request_parts.get(5)!=Some(&4){recipe.gate=100;}
+            if request_parts.get(5)==Some(&4) {
+                // A baked head keeps the live retrigger rule, including when
+                // two source pitches project to the same sounding pitch.
+                recipe.name=RECORDED_XY_RECIPE.into();
+            } else if plan.lanes.is_none() {recipe.gate=100;}
             Some(baseline)
         };
         let lanes=plan.lanes.as_ref().map(|source|remap_part_lanes(&mut plan.clip,source,&self.tracks[track])).transpose()?;

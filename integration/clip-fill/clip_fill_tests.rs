@@ -851,6 +851,75 @@ mod recorded_xy_bake_tests {
         assert!(result.notes.iter().any(|note|note.tick==336&&note.gate==84));
         assert_eq!(trace(engine,false),original);
     }
+
+    #[test]
+    fn bake_matches_recorded_own_donor_and_answer_rhythms() {
+        for answer in [false,true] {
+            for amount in [0,53,100] {
+                let mut engine=setup_head_motion();
+                engine.swing_pct=75;
+                let motion=&mut engine.tracks[3].clips[0];
+                motion.notes.clear();
+                motion.shared_events.clear();
+                for (step,pitch,gate) in [(0,55,8),(1,58,13),(1,62,21),(3,60,5),(5,67,11),(12,63,18)] {
+                    motion.add_note_raw(step,u32::from(step)*24,gate,pitch,77);
+                }
+                let donor=&mut engine.tracks[2].clips[0];
+                donor.add_note_raw(1,24,64,36,90); // Collides with the actor after swing.
+                donor.add_note_raw(2,48,64,38,90); // Other drum lane must not extend the gate.
+                donor.add_note_raw(7,168,22,38,90); // Filtered even in the answer window.
+                let mut route=engine.source_routes[3];
+                route.rhythm_answer=answer;
+                route.rhythm_amount=amount;
+                route.rhythm_pitch=Some(36);
+                route.head_capture=true;
+                route.head_first_driver=3;
+                route.head_second_driver=4;
+                assert!(engine.source_route_set(&route.message(3)));
+                engine.playing=true;
+                for track in [1,2,3] {engine.tracks[track].playing_slot=Some(0);}
+                engine.toggle_record(3);
+                assert!(engine.recording);
+                let mut recorded=Vec::new();
+                for tick in 0..384 {
+                    engine.source_position_inputs.field[0]=Some(((tick*73)%16384) as u16);
+                    engine.source_position_inputs.field[1]=Some(((tick*31)%16384) as u16);
+                    let mut events=Vec::new();
+                    engine.advance_block(250,&mut events);
+                    recorded.extend(events.into_iter().filter(|event|matches!(event,
+                        OutEvent::NoteOn{track:3,..}|OutEvent::NoteOff{track:3,..})).map(|event|(tick,event)));
+                }
+                let captured:Vec<_>=engine.tracks[3].clips[0].shared_events.iter()
+                    .filter(|event|event.kind==3).map(|event|event.tick).collect();
+                if amount==0 {assert_eq!(captured,[0,34,82,130,288]);}
+                if answer && amount==100 {assert_eq!(captured,[0,34,48,130,144,240,288,336]);}
+                engine.toggle_record(3);
+                let saved=crate::persist::serialize(&engine);
+                let mut reopened=Engine::new(48000,12000);
+                assert!(crate::persist::load(&mut reopened,&saved));
+                assert_eq!(reopened.swing_pct,75);
+                route.head_capture=false;
+                route.head_first_driver=19;
+                route.head_second_driver=20;
+                assert!(reopened.source_route_set(&route.message(3)));
+                let before=reopened.undo_snapshot();
+                apply_batch(&mut reopened,"usnap 171",&mut Vec::new());
+                bake(&mut reopened,"3_0_0_0_1_4");
+                assert!(reopened.part_result.starts_with("Filled"),"{}",reopened.part_result);
+                apply_batch(&mut reopened,"ucommit 171",&mut Vec::new());
+                let baked=reopened.tracks[3].clips[5].clone();
+                apply_batch(&mut reopened,"uswap 171 172",&mut Vec::new());
+                assert_eq!(reopened.undo_snapshot(),before);
+                let replay=trace(reopened,true);
+                assert_eq!(replay.iter().filter(|(tick,_)|*tick<384).cloned().collect::<Vec<_>>(),recorded);
+                let mut player=setup_head_motion();
+                player.swing_pct=75;
+                player.source_routes[3]=Default::default();
+                player.tracks[3].clips[5]=baked;
+                assert_eq!(trace(player,false),replay,"answer={answer}, amount={amount}");
+            }
+        }
+    }
     #[test]
     fn missing_samples_stale_sources_wrong_actor_and_other_routes_fail_closed() {
         let mut engine=setup_head_motion();
@@ -892,12 +961,48 @@ mod recorded_xy_bake_tests {
         engine.source_routes[3].head_first_driver=0;
         assert!(engine.fill_preview(request).contains("each active head"),"unrecorded clock phase is ambiguous");
         engine=setup_head_motion();
-        engine=setup_head_motion();
         engine.source_routes[3].duck_depth=50;
         assert!(engine.fill_preview(request).contains("Turn off velocity ducking"));
         engine.source_routes[3].duck_depth=0;
         engine.recording=true;
         bake(&mut engine,request);
         assert!(engine.part_result.contains("recording"));
+    }
+
+    #[test]
+    fn answer_needs_xy_for_the_actor_attacks_and_keeps_shared_context() {
+        let mut engine=setup_head_motion();
+        let request="3_0_0_0_1_4";
+        engine.source_routes[3].rhythm_answer=true;
+        engine.tracks[3].clips[0].add_note_raw(1,24,12,61,84);
+        assert!(engine.fill_preview(request).contains("Record one complete"));
+        let shared=Event{tick:24,kind:1,value:Value{on:false,a:0,b:0,c:0}};
+        let motion=&mut engine.tracks[3].clips[0];
+        crate::shared_context::record(&mut motion.shared_events,shared);
+        crate::shared_context::record(&mut motion.shared_events,
+            Event{tick:24,kind:3,value:Value{on:true,a:4000,b:8000,c:0}});
+        let command=bake(&mut engine,request);
+        assert!(engine.part_result.starts_with("Filled"));
+        assert_eq!(engine.tracks[3].clips[5].shared_events,[shared]);
+        let mut reopened=Engine::new(48000,12000);
+        assert!(crate::persist::load(&mut reopened,&crate::persist::serialize(&engine)));
+        assert_eq!(reopened.tracks[3].clips[5].recipe.as_ref().unwrap().name,crate::clip_fill::RECORDED_XY_RECIPE);
+        assert_eq!(reopened.tracks[3].clips[5].shared_events,[shared]);
+
+        // Reuse the preview after editing only the actor's gate.
+        reopened.tracks[3].clips[5]=Clip::new();
+        reopened.source_routes[3]=setup_head_motion().source_routes[3];
+        reopened.source_routes[3].rhythm_answer=true;
+        reopened.tracks[3].clips[0].notes[0].gate+=1;
+        let before=reopened.undo_snapshot();
+        apply_batch(&mut reopened,&command,&mut Vec::new());
+        assert!(reopened.part_result.contains("Source changed"));
+        assert_eq!(reopened.undo_snapshot(),before);
+        reopened.humanize.gate=10;
+        reopened.humanize.followers=1<<3;
+        assert!(reopened.fill_preview(request).contains("Humanize"));
+        reopened.humanize=Default::default();
+        reopened.tracks[3].clips[0].set_trig_prob(0,0,None,50);
+        assert!(reopened.fill_preview(request).contains("plain actor"));
     }
 }

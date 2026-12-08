@@ -23,6 +23,8 @@ Count **1-and-2-and**. Put the actor on the numbers and the donor on the “ands
 
 Older saved sets open in Follow. Switching the relation preserves settings for MIDI Event Heads, recorded head motion and ducking. The same routing rule applies to ordinary clips and supported generator playback.
 
+With hbclean.378, a recorded Event Heads performance can keep either rhythm relation and any Follow Amount when baked to an editable clip. [Record and bake the offbeat answer](head-motion-record-bake.md)
+
 ## Hold a chord through the change
 
 For Auto Chord followers, choose **Together** playback and **Retrigger Held → Preserve Common**. Hold a C major chord and move the conductor to Csus4. C and G sustain while E releases and F attacks. A fresh pad strike still articulates the whole chord. [HarmonyBus controls and example](https://github.com/douglasmason/harmonybus/blob/main/docs/common-tone-continuity.md)
