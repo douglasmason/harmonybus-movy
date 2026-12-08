@@ -7,8 +7,10 @@ def patch_euclidean_surface(root: Path) -> None:
     """Share step gestures and drawing between Move and browser controllers."""
     assets: Path = Path(__file__).resolve().parents[1] / 'integration/comp-generator'
     filename: str
-    for filename in ('euclidean-web.mjs','generator-web.mjs'):
+    for filename in ('euclidean-web.mjs','generator-web.mjs','harp-web.mjs'):
         (root / filename).write_text((assets / filename).read_text())
+    (root / 'browser-test/hb-chord-strings.mjs').write_text((assets / 'hb-chord-strings.mjs').read_text())
+    (root / 'src/seq/harp-input.ts').write_text((assets / 'harp-input.ts').read_text())
     (root / 'src/seq/euclidean-surface.ts').write_text((assets / 'euclidean-surface.ts').read_text())
     path: Path = root / 'src/seq/chord-play.ts'
     source: str = "import {generatorEuclideanView,generatorRotateStep,generatorEuclidean,euclideanExpressionKeys} from './comp-generator.js';\nimport {tickEuclidean,paintEuclideanSteps,drawEuclidean} from './euclidean-surface.js';\nimport {deleteActive} from './edit-ops.js';\nimport {dupActive} from './duplicate.js';\n" + path.read_text()
@@ -34,4 +36,4 @@ export function tickChord():void{
     source = replace_once(path.read_text(), "cp_comp_generator:'Libraries',", "cp_comp_generator:'Libraries',cp_euclidean_expression:'Libraries',")
     path.write_text(source.replace("['cp_comp_generator','cp_generator_browser','cp_cloud_field'", "['cp_comp_generator','cp_generator_browser','cp_cloud_field','cp_euclidean_expression'"))
     path = root / 'build/browser.mjs'
-    path.write_text(replace_once(path.read_text(), '    entryPoints: [', "    entryPoints: [\n        resolve(root, 'src/seq/euclidean-surface.ts'),"))
+    path.write_text(replace_once(path.read_text(), '    entryPoints: [', "    entryPoints: [\n        resolve(root, 'src/seq/euclidean-surface.ts'),\n        resolve(root, 'src/seq/harp-input.ts'),"))

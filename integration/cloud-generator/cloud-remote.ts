@@ -7,10 +7,12 @@ import {generatorEuclidean,generatorEuclideanView,generatorRotateStep,generatorE
 import {seqState} from './state.js';
 import {recToggle} from '../undo/rec-pass.js';
 import {seqCmd,seqCmdFlush,engineReady,fieldEngineSet,cloudRemoteRequested} from './engine.js';
+import {harpAction,harpView,tickHarp,releaseHarp} from './harp-input.js';
 let lastPoll=-Infinity,lastState='';
 export function cloudRemoteAction(message:string):void {
  if(typeof message!=='string'||message.length>180)return;
  const [action,...fields]=message.split(' '),track=generatorSelectedTrack();
+ if(action==='harp'){harpAction(fields,track,Date.now());return;}
  if(action==='euclidean'){
   const [target,operation,...args]=fields;
   if(!engineReady()||!/^(?:[0-9]|1[0-5])$/.test(target??''))return;
@@ -31,7 +33,7 @@ export function cloudRemoteAction(message:string):void {
   else if(['explore','bake','restore'].includes(operation)&&args.length===0)generatorTouch('cg_'+operation,track,true);
   return;
  }
- if(action==='play'||action==='stop'){if(action==='stop'||!seqState.playing){if(action==='stop')releaseCloud();seqCmd(action);seqCmdFlush();}return;}
+ if(action==='play'||action==='stop'){if(action==='stop'||!seqState.playing){if(action==='stop'){releaseCloud();releaseHarp();}seqCmd(action);seqCmdFlush();}return;}
  if(action==='actor'&&fields.length===1){generatorWrite('cg_actor',fields[0],track);return;}
  if(action==='choose'&&fields.length===0){generatorWrite('cg_source_style','Cloud',track);return;}
  if(action==='record'&&fields.length===0){
@@ -73,9 +75,10 @@ export function cloudRemoteAction(message:string):void {
 }
 export function cloudRemoteSnapshot():string {
  const track=generatorSelectedTrack(),held=cloudHoldState(track),offset=cloudHoldPosition();
- return JSON.stringify({xyBits:14,drawBits:14,pressureResponse:cloudPressureSnapshot(),pressureTargets:cloudPressureTargets(),pressure:Number(cloudRead('cg_pressure')),ready:engineReady(),canBake:generatorCanBake(track),actor:generatorActor(),track,slot:generatorClipSlot(track),transport:{playing:seqState.playing,...generatorRecording()},euclidean:generatorEuclideanView(track),euclideanValues:generatorEuclidean(track)?[...euclideanControls.map(field=>generatorRead('cg_euclid_'+field,track)),generatorRead('cg_intensity',track)]:null,cloud:generatorCloud(),holding:held?.holding??generatorCloudHeld(track),holdDrag:!!held?.capture,holdShift:held&&offset?{...offset,wrap:held.wrap,capture:held.capture}:null,values:cloudControls.map(field=>Number(generatorRead('cg_cloud_'+field,track))),seed:generatorRead('cg_seed',track),explore:generatorRead('cg_explore',track),footer:generatorFooter(track),x:Number(cloudRead('cg_x')),y:Number(cloudRead('cg_y')),edge:cloudRead('cg_edge'),axes:cloudRead('cg_axes'),activity:cloudRead('cg_activity'),trail:trailStyle().settings});
+ return JSON.stringify({harp:harpView(track,Date.now()),xyBits:14,drawBits:14,pressureResponse:cloudPressureSnapshot(),pressureTargets:cloudPressureTargets(),pressure:Number(cloudRead('cg_pressure')),ready:engineReady(),canBake:generatorCanBake(track),actor:generatorActor(),track,slot:generatorClipSlot(track),transport:{playing:seqState.playing,...generatorRecording()},euclidean:generatorEuclideanView(track),euclideanValues:generatorEuclidean(track)?[...euclideanControls.map(field=>generatorRead('cg_euclid_'+field,track)),generatorRead('cg_intensity',track)]:null,cloud:generatorCloud(),holding:held?.holding??generatorCloudHeld(track),holdDrag:!!held?.capture,holdShift:held&&offset?{...offset,wrap:held.wrap,capture:held.capture}:null,values:cloudControls.map(field=>Number(generatorRead('cg_cloud_'+field,track))),seed:generatorRead('cg_seed',track),explore:generatorRead('cg_explore',track),footer:generatorFooter(track),x:Number(cloudRead('cg_x')),y:Number(cloudRead('cg_y')),edge:cloudRead('cg_edge'),axes:cloudRead('cg_axes'),activity:cloudRead('cg_activity'),trail:trailStyle().settings});
 }
 export function tickCloudRemote(now=Date.now()):void {
+ tickHarp(generatorSelectedTrack(),now);
  if(!engineReady()||!cloudRemoteRequested||now-lastPoll<50)return;lastPoll=now;
  const pending=String(host_module_get_param('cloud_actions')??'');
  for(const action of pending.split('\n'))if(action)cloudRemoteAction(action);

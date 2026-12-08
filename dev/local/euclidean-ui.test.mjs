@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
 import {chromium} from './node_modules/playwright/index.mjs';
-const files=new Set(['/generator-web.mjs','/euclidean-web.mjs','/cloud-web.mjs','/cloud-view.mjs']);
+const files=new Set(['/generator-web.mjs','/harp-web.mjs','/euclidean-web.mjs','/cloud-web.mjs','/cloud-view.mjs']);
 const server=createServer(async(request,response)=>{
  if(request.url==='/'){
   response.setHeader('Content-Type','text/html');response.end(`<!doctype html><style>body{margin:16px;background:#111;color:white}main{max-width:1100px;margin:auto}</style><main id="generators"></main><script type="module">
@@ -57,6 +57,22 @@ try{
  assert.equal(await page.evaluate(()=>window.reads),reads);assert.equal(await page.evaluate(()=>sent.length),writes);
  await page.evaluate(()=>component.resume());await editor.locator('[data-step="12"]:enabled').waitFor();
  await page.getByRole('button',{name:'Cloud',exact:true}).click();assert(await page.locator('canvas').isVisible());assert(await editor.isHidden());
+ await page.evaluate(()=>{state.harp='hs1,60,64,67,71,72,76,79,83,84,88,91,95,96,100,103,107';sent.length=0;});
+ await page.getByRole('button',{name:'Chord harp',exact:true}).click();
+ const strings=page.locator('.harp[aria-disabled=false]');await strings.waitFor();
+ assert.equal(await strings.locator('.string').first().textContent(),'C4');
+ const box=await strings.boundingBox(),x=string=>box.x+box.width*string/16,y=box.y+box.height/2;
+ await page.mouse.move(x(.5),y);await page.mouse.down();await page.mouse.move(x(12.5),y);
+ assert.equal(await strings.locator('.ring').count(),13);
+ await page.mouse.move(x(12.02),y);await page.mouse.move(x(11.98),y);
+ assert.equal(await strings.locator('.touch').textContent(),'C7');
+ await page.mouse.move(x(9.5),y);await page.mouse.up();
+ assert.equal(await strings.locator('.ring').count(),0);
+ const commands=await page.evaluate(()=>sent.filter(command=>/ (down|move|off) /.test(command)));
+ assert.deepEqual(commands.map(command=>command.split(' ')[2]),['down','move','move','off']);
+ assert.deepEqual(commands.slice(0,3).map(command=>Number(command.split(' ')[4])),[0,12,9]);
+ await page.mouse.down();await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+ assert.equal(await strings.locator('.ring').count(),0);await page.mouse.up();
  assert.deepEqual(errors,[]);await page.evaluate(()=>component.dispose());
  console.log('Euclidean touchscreen: actor-bound controls, observed cursor, recording owner, coalescing, offline/suspension, shared Cloud tabs and phone/tablet layout pass');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

@@ -1,9 +1,9 @@
 {
-  "version": "0.34.1-hbclean.374",
-  "previous_version": "0.34.1-hbclean.373",
+  "version": "0.34.1-hbclean.375",
+  "previous_version": "0.34.1-hbclean.374",
   "workflow": "chord-play.yml",
-  "title": "Movy 0.34.1-hbclean.374 \u2014 blend the accents of your groove and phrase",
-  "notes": "docs/fill-accents.md",
+  "title": "Movy 0.34.1-hbclean.375 \u2014 manually brush the conductor chord",
+  "notes": "docs/chord-strings.md",
   "assets": [
     "harmonybus-movy-module.tar.gz",
     "SHA256SUMS",
