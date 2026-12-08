@@ -20,4 +20,10 @@ In the touch editor green marks the last string under each finger, cyan marks st
 
 Open and spread voicings retain their voice order. Each repeated cycle starts in the next octave that clears the preceding voicing. At MIDI's pitch limits the mapping folds by octaves. Physically played input can fall back to the source pitch before a conductor harmony is available. The web strip waits for the conductor. Finger lift, loss of focus and leaving the editor release touched notes. A missing client expires after 900 ms on a running controller. Multiple owners of the same string share a gate.
 
+### Hold a string on two controllers
+
+With hbclean.376, hold a string on Move and then touch the same string on the Remote UI or Launchpad. Release either one. The note rings until the other releases. Recording writes one source note, with the first player's velocity and the entire held duration. The same rule covers overlapping normal pads, Joint Play and routed surface notes on the same track and source pitch. A second track can play the same pitch independently. Ordinary step entry retains its separate capture decision.
+
+The Remote UI queues gestures on the shared controller's 50 ms poll. Distinct crossings can arrive in one batch when brushing quickly. See the [desktop stress comparison and hardware measurement procedure](audio-check-reader.md#chord-strings-cloud-and-simultaneous-surfaces).
+
 For the comparison with existing Clip Variation, cloud controls, external MIDI and upstream Movy, see the [interaction and firmware audit](firmware-interaction-audit.md).

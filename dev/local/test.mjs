@@ -193,3 +193,42 @@ test('Chord Strings resolves actual surface input through the native chain and r
     assert.deepEqual(await emitted(),[[130,64]]);
   }finally{processor.close();}
 });
+
+test('a physical pad and remote string share sound and the entire recorded duration',async()=>{
+  for(const first of ['pad','remote']){
+    const processor=new Processor(directory);
+    let serial=0;
+    const surface=(track,status,address,pitch,velocity)=>processor.request('set','surface_events',
+      [++serial,track,status,address,pitch,velocity,0,-1,0].join(','));
+    const gesture=async(owner,on)=>{
+      if(owner==='remote')await surface(2,on?144:128,257,61,on?96:0);
+      else{
+        await processor.request('midi',[on?144:128,68,on?99:0].join(','));
+        await processor.request('set','cmd',on?'non 2 61 99 68':'nof 2 61 68');
+      }
+    };
+    const render=async blocks=>(await processor.request('step',blocks)).events
+      .filter(packet=>(packet[1]&15)===2).map(packet=>[packet[1],packet[2]]);
+    try{
+      for(const [key,value] of [['content_map','Chord Strings'],['chord_form','Follow Detected'],
+        ['chord_inversion','Root'],['chord_register','0']])await processor.request('set','ch2:midi_fx1:'+key,value);
+      for(const pitch of [60,64,67,71])await surface(0,144,pitch,pitch,94);
+      await render(256);
+      await processor.request('set','padmap',[2,...Array(32).fill(61)].join(','));
+      await processor.request('set','cmd','jrec 4 4');
+      await render(1200);
+      const second=first==='pad'?'remote':'pad';
+      await gesture(first,true);assert.deepEqual(await render(32),[[146,64]]);
+      await gesture(second,true);assert.deepEqual(await render(32),[]);
+      await gesture(first,false);assert.deepEqual(await render(64),[]);
+      await gesture(second,false);assert.deepEqual(await render(1),[[130,64]]);
+      await processor.request('set','cmd','stop');
+      const clip=(await processor.request('get','persistent_state')).value.split('\n').find(row=>row.startsWith('cl 2 0 '));
+      const notes=clip.split(' ').slice(5);
+      assert.equal(notes.length,1,'record a single continuous gesture');
+      const [,duration,pitch,velocity]=notes[0].split(':').map(Number);
+      assert.equal(pitch,61);assert.equal(velocity,first==='pad'?99:96);
+      assert.equal(duration,72,'128 blocks at 44.1 kHz and 120 BPM after tick rounding');
+    }finally{processor.close();}
+  }
+});

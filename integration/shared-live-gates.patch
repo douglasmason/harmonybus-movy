@@ -1,0 +1,338 @@
+diff --git a/browser-test/logic/notes-release.mjs b/browser-test/logic/notes-release.mjs
+index 5a961c2..7230a6d 100644
+--- a/browser-test/logic/notes-release.mjs
++++ b/browser-test/logic/notes-release.mjs
+@@ -150,7 +150,7 @@ _log('\nTest: a pad held at teardown is finalized in the engine, not dropped');
+    * drains it) and there is no tick after onUnload to flush the queue, so
+    * this fails if either half is reordered away. */
+   onUnload();
+-  eq('the held pad is closed in the engine', engine.ops.includes('nof 1 72'), true);
++  eq('the held pad is closed in the engine', engine.ops.includes('nof 1 72 80'), true);
+ 
+   globalThis.shadow_send_midi_to_dsp = origSendMidi;
+   uninstallMockEngine(); resetSeqEngine(); resetSeqState(); L.drainAll();
+diff --git a/browser-test/logic/seq-session.mjs b/browser-test/logic/seq-session.mjs
+index d04aeeb..b603ad2 100644
+--- a/browser-test/logic/seq-session.mjs
++++ b/browser-test/logic/seq-session.mjs
+@@ -52,10 +52,10 @@ export async function run() {
+     reset(); seqEngineTick();
+     seqNotePadPlayed(0, 80, 67, 110);
+     seqEngineTick();
+-    eq('pad-on forwards non', lastOp(), 'non 0 67 110');
++    eq('pad-on forwards non', lastOp(), 'non 0 67 110 80');
+     seqNotePadReleased(80, 0);
+     seqEngineTick();
+-    eq('pad-off forwards nof', lastOp(), 'nof 0 67');
++    eq('pad-off forwards nof', lastOp(), 'nof 0 67 80');
+ 
+     // The capture-off follows the track the note was played on, not whatever the
+     // UI is watching now — a track switch mid-hold used to misroute it.
+@@ -64,7 +64,7 @@ export async function run() {
+     seqEngineTick();
+     seqNotePadReleased(80, 2);
+     seqEngineTick();
+-    eq('pad-off nof uses the owner track', lastOp(), 'nof 2 67');
++    eq('pad-off nof uses the owner track', lastOp(), 'nof 2 67 80');
+ 
+     // Status mirrors recording flags for the Rec LED.
+     engine.status.rec = 1; engine.status.cin = 0; engine.status.metro = 1;
+diff --git a/engine/crates/movy-dsp/src/lib.rs b/engine/crates/movy-dsp/src/lib.rs
+index 5b480b8..01559b7 100644
+--- a/engine/crates/movy-dsp/src/lib.rs
++++ b/engine/crates/movy-dsp/src/lib.rs
+@@ -188,6 +188,7 @@ struct Instance {
+     drum_output: drum_output::Output,
+     chord_playback: [bool;2048],
+     surface: surface_route::SurfaceRoute,
++    live_sound_gates: seq_core::live_gate::LiveGates,
+     /// `chtracks`: tracks 0..3 are movy chains rather than schwung shadow slots.
+     /// Pushed by the UI on every engine boot — the UI is the one that knows,
+     /// because it is where the setting lives.
+@@ -237,6 +238,7 @@ impl Instance {
+             drum_output: drum_output::Output::default(),
+             chord_playback: [false;2048],
+             surface: surface_route::SurfaceRoute::new(),
++            live_sound_gates: Default::default(),
+             movy_tracks: false,
+         }
+     }
+@@ -256,13 +258,41 @@ impl Instance {
+             }
+         }
+     }
+-    fn surface_event(&mut self,event:surface_route::Event){self.input_event(event,true);}
++    fn surface_event(&mut self, event: surface_route::Event) {
++        if !matches!(event.status, 0x80 | 0x90) {
++            self.input_event(event, true);
++            return;
++        }
++        let gate = seq_core::live_gate::Gate { track: event.track, pitch: event.pitch, on: event.status == 0x90 };
++        let sound = self.live_sound_gates.routed(gate).is_some();
++        let capture = self.engine.live_capture_gates.routed(gate).is_some();
++        if sound || capture { self.dispatch_input(event, true, sound, capture); }
++    }
++
++    fn physical_pad(&mut self, pad: u8, track: usize, pitch: u8, velocity: u8, on: bool) {
++        let gate = seq_core::live_gate::Gate { track, pitch, on };
++        for edge in self.live_sound_gates.pad(pad, gate).into_iter().flatten() {
++            let status = if edge.on { 0x90 } else { 0x80 };
++            let value = if edge.on { velocity } else { 0 };
++            let approach = if edge.on {
++                self.pads.approach(pad).map(|(_, shift)| (shift, self.pads.approach_row(pad) as u8))
++            } else { None };
++            let event = surface_route::Event { track: edge.track, pitch: edge.pitch, status, value,
++                approach, full_velocity: self.pads.full_velocity() };
++            pressure_trace::note(2, edge.track as u8, status, edge.pitch, value);
++            self.dispatch_input(event, true, true, false);
++        }
++    }
+     fn release_chord_selection(&mut self){
+         if let Some((track,pitch,derive))=self.chord_note.take(){self.input_event(surface_route::Event{track,pitch,status:0x80,value:0,approach:None,full_velocity:false},derive);}
+     }
+-    fn input_event(&mut self, event: surface_route::Event, derive:bool) {
++    fn input_event(&mut self, event: surface_route::Event, derive: bool) {
++        self.dispatch_input(event, derive, true, true);
++    }
++
++    fn dispatch_input(&mut self, event: surface_route::Event, derive: bool, sound: bool, capture: bool) {
+         let track = event.track;
+-        if let Some((shift, row)) = event.approach {
++        if let Some((shift, row)) = event.approach.filter(|_| sound) {
+             self.chains.set_param(track, "midi_fx1:hb_movy_input_approach",
+                 &format!("{},{},{}", event.pitch, shift, row));
+         }
+@@ -271,8 +301,11 @@ impl Instance {
+             self.chains.set_param(track, "midi_fx1:hb_pressure_full_velocity",
+                 if event.full_velocity { "1" } else { "0" });
+         }
+-        self.chains.on_midi(track, &[event.status, event.pitch, event.value], MOVE_MIDI_SOURCE_INTERNAL);
+-        if derive {self.joint_follow(event,false);}
++        if sound {
++            self.chains.on_midi(track, &[event.status, event.pitch, event.value], MOVE_MIDI_SOURCE_INTERNAL);
++            if derive { self.joint_follow(event, false); }
++        }
++        if !capture { return; }
+         if event.status == 0x90 {
+             let context = self.chains.hb_input_context();
+             self.engine.follower_input_context(context);
+@@ -516,8 +549,10 @@ impl Instance {
+                     host::log("padmap: refused a malformed map");
+                 } else if self.pads.owner() != previous_owner {
+                     // Geometry changes preserve onset ownership; leaving the owner releases it.
+-                    for (chain, pitch) in self.pads.drain_held() {
+-                        self.chains.on_midi(chain, &[0x80, pitch, 0], MOVE_MIDI_SOURCE_INTERNAL);
++                    for pad in 68..100 {
++                        if let Some((track, pitch, _, _)) = self.pads.route(0x80, pad, 0) {
++                            self.physical_pad(pad, track, pitch, 0, false);
++                        }
+                     }
+                 }
+             }
+@@ -1297,15 +1332,7 @@ unsafe extern "C" fn on_midi(instance: *mut c_void, msg: *const u8, len: c_int,
+                     if active || owned {return;}
+                 }
+                 if let Some((chain, pitch, vel, on)) = i.pads.route(status, d1, d2) {
+-                    if on {
+-                        if let Some((identity, shift)) = i.pads.approach(d1) {
+-                            i.chains.set_param(chain, "midi_fx1:hb_movy_input_approach", &format!("{},{},{}", identity, shift,i.pads.approach_row(d1)));
+-                        }
+-                    }
+-                    let m = if on { [0x90, pitch, vel] } else { [0x80, pitch, 0] };
+-                    pressure_trace::note(2, chain as u8, m[0], m[1], m[2]);
+-                    i.chains.on_midi(chain, &m, MOVE_MIDI_SOURCE_INTERNAL);
+-                    i.joint_follow(surface_route::Event{track:chain,pitch,status:m[0],value:m[2],approach:if on {i.pads.approach(d1).map(|(_,shift)|(shift,i.pads.approach_row(d1) as u8))} else {None},full_velocity:i.pads.full_velocity()},false);
++                    i.physical_pad(d1, chain, pitch, vel, on);
+                     return;
+                 }
+             }
+diff --git a/engine/crates/movy-dsp/src/pad_route.rs b/engine/crates/movy-dsp/src/pad_route.rs
+index 176181f..e6a73af 100644
+--- a/engine/crates/movy-dsp/src/pad_route.rs
++++ b/engine/crates/movy-dsp/src/pad_route.rs
+@@ -154,6 +154,7 @@ impl PadRoute {
+     /// Every note the pads still hold, cleared. Used on teardown and whenever
+     /// the routing target changes, so nothing sustains on a chain the user has
+     /// navigated away from.
++    #[cfg(test)]
+     pub fn drain_held(&mut self) -> Vec<(usize, u8)> {
+         let mut out = Vec::new();
+         for slot in self.held.iter_mut() {
+diff --git a/engine/crates/seq-core/src/command.rs b/engine/crates/seq-core/src/command.rs
+index 00d3144..9cd0f85 100644
+--- a/engine/crates/seq-core/src/command.rs
++++ b/engine/crates/seq-core/src/command.rs
+@@ -458,14 +458,18 @@ fn apply_op(engine: &mut Engine, op: &str, out: &mut Vec<OutEvent>) {
+         "non" => {
+             if let (Some(t), Some(p), Some(v)) = (next(), next(), next()) {
+                 if (0..128).contains(&p) {
+-                    engine.live_note_on(t as usize, p as u8, v.clamp(1, 127) as u8);
++                    if let Some(pad) = next() {
++                        if (68..100).contains(&pad) { engine.capture_pad(pad as u8, t as usize, p as u8, v.clamp(1, 127) as u8); }
++                    } else { engine.live_note_on(t as usize, p as u8, v.clamp(1, 127) as u8); }
+                 }
+             }
+         }
+         "nof" => {
+             if let (Some(t), Some(p)) = (next(), next()) {
+                 if (0..128).contains(&p) {
+-                    engine.live_note_off(t as usize, p as u8);
++                    if let Some(pad) = next() {
++                        if (68..100).contains(&pad) { engine.capture_pad(pad as u8, t as usize, p as u8, 0); }
++                    } else { engine.live_note_off(t as usize, p as u8); }
+                 }
+             }
+         }
+diff --git a/engine/crates/seq-core/src/engine.rs b/engine/crates/seq-core/src/engine.rs
+index cb2f7b2..6e2f237 100644
+--- a/engine/crates/seq-core/src/engine.rs
++++ b/engine/crates/seq-core/src/engine.rs
+@@ -196,6 +196,7 @@ pub struct Engine {
+     /// every EMPTY clip too (see `reseed_empty_clips`), so a clip is born with
+     /// the right value and no creation path has to know about the default.
+     pub default_quant: u8,
++    pub live_capture_gates: crate::live_gate::LiveGates,
+     rec_pending: Vec<RecPending>,
+     /// Notes still held when recording ended, kept until their release so the
+     /// pad you are sounding as you press Rec is not thrown away. Separate from
+@@ -494,6 +495,7 @@ impl Engine {
+             pending_rec: false,
+             metronome: false,
+             default_quant: 0,
++            live_capture_gates: Default::default(),
+             rec_pending: Vec::new(),
+             rec_tail: Vec::new(),
+             capture: CaptureRing::new(),
+@@ -2060,6 +2062,14 @@ impl Engine {
+         self.rec_tail.retain(|p| p.track != track || p.slot != slot);
+     }
+ 
++    pub fn capture_pad(&mut self, pad: u8, track: usize, pitch: u8, velocity: u8) {
++        let gate = crate::live_gate::Gate { track, pitch, on: velocity != 0 };
++        for edge in self.live_capture_gates.pad(pad, gate).into_iter().flatten() {
++            if edge.on { self.live_note_on(edge.track, edge.pitch, velocity); }
++            else { self.live_note_off(edge.track, edge.pitch); }
++        }
++    }
++
+     pub fn live_note_on(&mut self, track: usize, pitch: u8, vel: u8) {
+         self.live_note_on_kind(track, pitch, vel, false);
+     }
+diff --git a/engine/crates/seq-core/src/lib.rs b/engine/crates/seq-core/src/lib.rs
+index f3e1a61..fc130f4 100644
+--- a/engine/crates/seq-core/src/lib.rs
++++ b/engine/crates/seq-core/src/lib.rs
+@@ -6,6 +6,7 @@ pub mod clip;
+ pub mod clip_tools;
+ pub mod motif_load;
+ pub mod clock;
++pub mod live_gate;
+ pub mod command;
+ pub mod engine;
+ pub mod hb_clip_performance;
+diff --git a/engine/crates/seq-core/src/live_gate.rs b/engine/crates/seq-core/src/live_gate.rs
+new file mode 100644
+index 0000000..2cac0d3
+--- /dev/null
++++ b/engine/crates/seq-core/src/live_gate.rs
+@@ -0,0 +1,70 @@
++//! Merge direct inputs that share a track and source pitch. Rendering and
++//! recording each consume their own event stream: physical recording can be
++//! withheld by step entry even when the fast pad path auditions the note.
++use crate::track::NUM_TRACKS;
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub struct Gate {
++    pub track: usize,
++    pub pitch: u8,
++    pub on: bool,
++}
++
++pub struct LiveGates {
++    counts: [[u16; 128]; NUM_TRACKS],
++    pads: [Option<(usize, u8)>; 32],
++}
++
++impl Default for LiveGates {
++    fn default() -> Self {
++        Self { counts: [[0; 128]; NUM_TRACKS], pads: [None; 32] }
++    }
++}
++
++impl LiveGates {
++    /// Upstream surface ledgers have already discarded retries and orphan offs.
++    pub fn routed(&mut self, gate: Gate) -> Option<Gate> {
++        let count = self.counts.get_mut(gate.track)?.get_mut(usize::from(gate.pitch))?;
++        if gate.on {
++            *count += 1;
++            (*count == 1).then_some(gate)
++        } else {
++            if *count == 0 { return None; }
++            *count -= 1;
++            (*count == 0).then_some(gate)
++        }
++    }
++
++    /// A re-used pad releases its original owner before claiming the new one.
++    pub fn pad(&mut self, address: u8, gate: Gate) -> [Option<Gate>; 2] {
++        let Some(index) = address.checked_sub(68).map(usize::from).filter(|index| *index < 32)
++            else { return [None; 2] };
++        let previous = self.pads[index].take();
++        let off = previous.and_then(|(track, pitch)| self.routed(Gate { track, pitch, on: false }));
++        if !gate.on || gate.track >= NUM_TRACKS || gate.pitch >= 128 { return [off, None]; }
++        self.pads[index] = Some((gate.track, gate.pitch));
++        [off, self.routed(gate)]
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn pads_remember_their_pitch_and_share_the_last_release_with_surfaces() {
++        let mut gates = LiveGates::default();
++        let first = Gate { track: 2, pitch: 61, on: true };
++        let other = Gate { track: 3, pitch: 72, on: true };
++        let release = Gate { on: false, ..first };
++        assert_eq!(gates.pad(68, first), [None, Some(first)]);
++        assert_eq!(gates.pad(69, first), [None, None]);
++        assert_eq!(gates.routed(first), None);
++        assert_eq!(gates.pad(68, other), [None, Some(other)]);
++        assert_eq!(gates.routed(release), None);
++        assert_eq!(gates.pad(69, Gate {on: false, ..other}), [Some(release), None]);
++        assert_eq!(gates.pad(68, release), [Some(Gate {on: false, ..other}), None]);
++        assert_eq!(gates.pad(68, release), [None, None]);
++        assert_eq!(gates.routed(release), None);
++    }
++}
+diff --git a/src/seq/router-pads.ts b/src/seq/router-pads.ts
+index e0a3628..6c4dda5 100644
+--- a/src/seq/router-pads.ts
++++ b/src/seq/router-pads.ts
+@@ -50,7 +50,7 @@ export function resetSeqChord(notifyEngine = false): void {
+     if (notifyEngine && engineReady()) {
+         for (const [padNote, midiNote] of heldChord) {
+             const track = soundingTrack(padNote);
+-            if (track !== undefined) seqCmd(`nof ${track} ${midiNote}`);
++            if (track !== undefined) seqCmd(`nof ${track} ${midiNote} ${padNote}`);
+         }
+     }
+     heldChord.clear();
+@@ -79,7 +79,7 @@ export function seqNotePadPlayed(track: number, padNote: number, midiNote: numbe
+     /* Forward to the engine for recording capture. The UI already sounded the
+      * note directly (zero latency); the engine only records (no double note),
+      * and ignores it unless armed. */
+-    if (engineReady()) seqCmd(`non ${track} ${midiNote} ${vel}`);
++    if (engineReady()) seqCmd(`non ${track} ${midiNote} ${vel} ${padNote}`);
+ }
+ 
+ /* Pad note-off: drop it from the held chord and end any recording capture. The
+@@ -91,6 +91,6 @@ export function seqNotePadReleased(padNote: number, track: number): void {
+     const midiNote = heldChord.get(padNote);
+     heldChord.delete(padNote);
+     if (midiNote !== undefined && engineReady()) {
+-        seqCmd(`nof ${track} ${midiNote}`);
++        seqCmd(`nof ${track} ${midiNote} ${padNote}`);
+     }
+ }
