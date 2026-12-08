@@ -1,5 +1,9 @@
 ## Seeded spray for MIDI Event Heads
 
+## Chord Strings
+
+Pluck one voice of the conductor chord on a follower, or brush sixteen strings in the touchscreen harp. [Controls and first phrase](docs/chord-strings.md) · [Firmware and upstream audit](docs/firmware-interaction-audit.md)
+
 In **Joint Play → MIDI Event Heads**, K7 sets **Spray Radius** and K8 sets **Spray Seed**. Radius 1 lets each head choose its current note or chord group, or an immediate neighbor, on the next rhythm attack. The same seed and actor-clip phase repeat the draw. Radius 0 restores the original head selection. Record a Field XY gesture and use **Clips → Fill → Recorded XY** to turn a supported take into editable notes. [Controls and Bake limits](docs/head-motion-record-bake.md)
 
 ## Recorded MIDI-head X/Y and deterministic Clip Fill Bake

@@ -149,3 +149,31 @@ test('native Joint recording stores physical input and replays it; transport is 
     assert.match(response.params.status,/rec=0 /);
   } finally {socket.close();observer.close();await service.close();}
 });
+
+test('Chord Strings resolves actual surface input through the native chain and retains overlapping owners',async()=>{
+  const processor=new Processor(directory);
+  let serial=0;
+  const surfaceEvent=(track,status,address,pitch)=>processor.request('set','surface_events',
+    [++serial,track,status,address,pitch,status===128?0:96,0,-1,0].join(','));
+  const emitted=async()=> (await processor.request('step',32)).events
+    .filter(packet=>(packet[1]&15)===2).map(packet=>packet.slice(1,3));
+  try {
+    const actor='ch2:midi_fx1:';
+    for(const [key,value] of [['chord_mode','Off'],['arp_playback','Together'],['rhythm_gen_pattern','Off'],
+      ['content_map','Chord Strings'],['chord_form','Follow Detected'],['chord_inversion','Root'],
+      ['chord_register','0'],['boundary_buffer_ms','0 ms']])await processor.request('set',actor+key,value);
+    for(const pitch of [60,64,67,71])await surfaceEvent(0,144,pitch,pitch);
+    await processor.request('step',256);
+    assert.equal((await processor.request('get',actor+'chord_strings_view')).value,
+      'hs1,60,64,67,71,72,76,79,83,84,88,91,95,96,100,103,107');
+    for(let string=0;string<4;string++)await surfaceEvent(2,144,256+string,60+string);
+    assert.deepEqual(await emitted(),[60,64,67,71].map(pitch=>[146,pitch]));
+    // External keyboard holds the E string independently of the remote hand.
+    await surfaceEvent(2,144,128+61,61);
+    assert.deepEqual(await emitted(),[]);
+    for(let string=0;string<4;string++)await surfaceEvent(2,128,256+string,60+string);
+    assert.deepEqual(await emitted(),[60,67,71].map(pitch=>[130,pitch]));
+    await surfaceEvent(2,128,128+61,61);
+    assert.deepEqual(await emitted(),[[130,64]]);
+  }finally{processor.close();}
+});
