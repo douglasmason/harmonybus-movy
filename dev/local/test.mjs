@@ -13,6 +13,22 @@ async function connect(port){const socket=new WebSocket(`ws://127.0.0.1:${port}/
 async function request(socket,message){const response=once(socket,'message');socket.send(JSON.stringify(message));return JSON.parse(String((await response)[0]))}
 const surface=(serial,track,status,address,pitch,velocity)=>({type:'set_param',key:'overtake_dsp:surface_events',value:[serial,track,status,address,pitch,velocity,0,-1,0].join(',')});
 
+test('timed native steps advance the ordinary engine and bound the sample reply',async()=>{
+  const processor=new Processor(directory);
+  try {
+    const before=await processor.request('step',0);
+    for(const invalid of [0,129,'1.5','4oops']){
+      const reply=await processor.request('step_timed',invalid);
+      assert.equal(reply.ok,false);
+      assert.equal(reply.beat,before.beat);
+    }
+    const reply=await processor.request('step_timed',128);
+    assert.equal(reply.value.length,128);
+    assert(reply.value.every(duration=>Number.isFinite(duration)&&duration>=0));
+    assert(Math.abs(reply.beat-before.beat-128*128/44100*2)<1e-9);
+  }finally{processor.close();}
+});
+
 test('WebSocket commands match production native state and MIDI; disconnect releases holds',{timeout:30000},async()=>{
   const service=await startServer({port:0,realtime:false});const direct=new Processor(directory);const socket=await connect(service.port);
   try {
