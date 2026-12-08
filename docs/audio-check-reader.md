@@ -122,3 +122,24 @@ Fixtures are synthetic. Tests cover shared counters, missing diagnostics,
 sequential reads, possible resets, incomplete captures, preserved lifetime peaks,
 audio field positions, tone outcomes, and the read-only CLI. These tests do not
 claim physical-device audio validation.
+
+## Chord Strings, cloud and simultaneous surfaces
+
+With hbclean.375 or later and its matched HarmonyBus installed in the **native development host**, run the following from this repository.
+
+```sh
+bash dev/local/setup.sh
+node tools/audio-check/chord-string-stress.mjs
+```
+
+The script rotates three workloads through fresh native processor instances. Each workload renders 12,000 blocks of 128 frames using 44.1 kHz host timing. The busy workloads alternate a sixteen-string remote sweep with release, send four simultaneous Launchpad aliases, change the conductor, and update eight cloud contacts. The final condition also reads the voicing labels and the full native UI snapshot between batches. Each busy condition verifies 6,000 harp attacks. The optional argument selects an already-built native host directory.
+
+| Desktop workload | Median render | p99 render | Longest render | Above 2.90 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Quiet | 0.101 ms | 0.367 ms | 2.359 ms | 0 / 12,000 |
+| Surface input and cloud | 0.228 ms | 0.626 ms | 6.149 ms | 2 / 12,000 |
+| Surface input, cloud and UI reads | 0.229 ms | 0.645 ms | 22.027 ms | 5 / 12,000 |
+
+These measurements include OS descheduling during native renders. RPC and UI commands are serialized between blocks. Their duration is reported separately. For the full workload the median group of input and read requests took 1.65 ms and p99 took 3.94 ms. The existing Remote UI action poll can group crossings into a 50 ms interval, so actual touch-to-sound time also depends on the controller tick, network and output device.
+
+The desktop fixture uses production Movy and HarmonyBus with probe instruments. It drives the application faster than wall clock. Its outliers establish a reason to measure the physical rig. They cannot identify an audio dropout, attribute causation to the UI, or establish a physical device's worst case. Use [the on-device check](automatic-audio-check.md) to capture callback and scheduling intervals during the same gesture.
