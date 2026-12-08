@@ -196,6 +196,8 @@ impl Engine {
     path = root / 'src/seq/joint-panels.ts'
     source = "import { overviewParameters, overviewHierarchy, overviewGet, overviewKey, resetOverview } from './source-overview.js';\nimport { sourceParameters, sourceKeys, sourcePanelGet, sourcePanelSet } from './source-panels.js';\n" + path.read_text()
     source = replace_once(source, 'export const jointParameters=[...setup,...recording,...participation,...display];', 'export const jointParameters=[...setup,...recording,...participation,...display,...sourceParameters];')
+    source = replace_once(source, "].map(key=>actorKey(role,key));\n        hierarchy.levels['joint_rhythm_'+role]",
+                                "].map(key=>actorKey(role,key));\n        rhythmKeys.push(allSourceKeys[36],allSourceKeys[21]);\n        hierarchy.levels['joint_rhythm_'+role]")
     source = replace_once(source, "        root.params.push({level:'joint_rhythm_'+role});", '''        const sourceLevel='joint_sources_'+role;
         const allSourceKeys=sourceKeys(role);
         const routeKeys=[...allSourceKeys.slice(0,6),allSourceKeys[20],allSourceKeys[21]];

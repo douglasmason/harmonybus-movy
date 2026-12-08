@@ -58,8 +58,8 @@ index 283ed8b..00d3144 100644
      matches!(
          verb,
          // transport and recording mode
--        "gcloud" | "grestore" | "gexplore" | "gpreview" | "guser" | "play" | "stop" | "rec" | "jrec" | "metro" | "link" | "minject" | "launch" | "stoptrk"
-+        "gcloud" | "grestore" | "gexplore" | "gpreview" | "guser" | "play" | "stop" | "halt" | "rec" | "jrec" | "metro" | "link" | "minject" | "launch" | "stoptrk"
+-        "gvariation" | "gcloud" | "grestore" | "gexplore" | "gpreview" | "guser" | "play" | "stop" | "rec" | "jrec" | "metro" | "link" | "minject" | "launch" | "stoptrk"
++        "gvariation" | "gcloud" | "grestore" | "gexplore" | "gpreview" | "guser" | "play" | "stop" | "halt" | "rec" | "jrec" | "metro" | "link" | "minject" | "launch" | "stoptrk"
          // song mode: building an arrangement is a performance gesture, not an
          // edit — the same call `launch` gets, and for the same reason.
          | "song" | "songadd"
@@ -198,8 +198,8 @@ index fb57ba0..1ed99fd 100644
  
  /** Transport, view/selection, bookkeeping, live input, undo machinery. */
  export const CONTROL_VERBS: string[] = [
--    'gcloud', 'grestore', 'gexplore', 'gpreview', 'guser', 'play', 'stop', 'rec', 'jrec', 'metro', 'link', 'minject', 'launch', 'stoptrk',
-+    'gcloud', 'grestore', 'gexplore', 'gpreview', 'guser', 'play', 'stop', 'halt', 'rec', 'jrec', 'metro', 'link', 'minject', 'launch', 'stoptrk',
+-    'gvariation', 'gcloud', 'grestore', 'gexplore', 'gpreview', 'guser', 'play', 'stop', 'rec', 'jrec', 'metro', 'link', 'minject', 'launch', 'stoptrk',
++    'gvariation', 'gcloud', 'grestore', 'gexplore', 'gpreview', 'guser', 'play', 'stop', 'halt', 'rec', 'jrec', 'metro', 'link', 'minject', 'launch', 'stoptrk',
      /* Song mode: building an arrangement is a performance gesture, not an
       * edit — the same call `launch` gets, and for the same reason. */
      'song', 'songadd',

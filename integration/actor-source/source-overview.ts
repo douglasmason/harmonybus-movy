@@ -86,7 +86,7 @@ export function overviewGet(base:number,key:string):string|null {
     if(!Number.isInteger(source.track)||!Number.isInteger(source.slot))return 'Unavailable';
     const label='T'+(source.track+1)+'C'+(source.slot+1)
         +(field==='rhythm'&&Number.isInteger(state.rhythm_pitch)&&state.rhythm_pitch>=0&&state.rhythm_pitch<128?' n'+state.rhythm_pitch:'')
-        +(field==='rhythm'&&Number.isInteger(state.rhythm_amount)&&state.rhythm_amount>=0&&state.rhythm_amount<100?' '+state.rhythm_amount+'% follow':'')
+        +(field==='rhythm'&&Number.isInteger(state.rhythm_amount)&&state.rhythm_amount>=0&&(state.rhythm_amount<100||state.rhythm_answer)?' '+state.rhythm_amount+'% '+(state.rhythm_answer?'answer':'follow'):'')
         +(field==='rhythm'&&state.duck_depth>0&&source.track!==state.actor?' duck '+state.duck_depth+'%':'');
     if(!source.active)return label+' inactive';
     if(field==='pitch'&&state.alignment===3){

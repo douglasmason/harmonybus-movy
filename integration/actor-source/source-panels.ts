@@ -2,8 +2,8 @@
 import { seqCmdFlush, engineReady } from './engine.js';
 import { beginEdit, CLOSE } from '../undo/group.js';
 import { seqEdit } from '../undo/record.js';
-const fields=['enabled','pitch_track','pitch_slot','rhythm_track','rhythm_slot','alignment','expression_track','expression_slot','instrument_track','instrument_slot','hb_render_track','hb_render_slot','note_ops_track','note_ops_slot','grid_holds_track','grid_holds_slot','gesture_track','gesture_slot','expression_alignment','instrument_alignment','rhythm_pitch','rhythm_amount','instrument_read','hb_render_read','instrument_driver','hb_render_driver','head_mode','head_first_offset','head_second_offset','head_first_driver','head_second_driver','head_capture','head_spray','head_seed','duck_depth','duck_release'];
-const names=['Source Weaving','Pitch Source','Pitch Clip','Rhythm Source','Rhythm Clip','Alignment','Expression Source','Expression Clip','Instrument Source','Instrument Clip','HB Render Source','HB Render Clip','Note Ops Source','Note Ops Clip','Grid Holds Source','Grid Holds Clip','Gesture Source','Gesture Clip','Expression Alignment','Instrument Alignment','Rhythm Lane','Follow Amount','Instrument Read','HB Render Read','Instrument Position','HB Render Position','Head Pattern','Head 1 Offset','Head 2 Offset','Head 1 Position','Head 2 Position','Record Head XY','Spray Radius','Spray Seed','Duck Depth %','Duck Release'];
+const fields=['enabled','pitch_track','pitch_slot','rhythm_track','rhythm_slot','alignment','expression_track','expression_slot','instrument_track','instrument_slot','hb_render_track','hb_render_slot','note_ops_track','note_ops_slot','grid_holds_track','grid_holds_slot','gesture_track','gesture_slot','expression_alignment','instrument_alignment','rhythm_pitch','rhythm_amount','instrument_read','hb_render_read','instrument_driver','hb_render_driver','head_mode','head_first_offset','head_second_offset','head_first_driver','head_second_driver','head_capture','head_spray','head_seed','duck_depth','duck_release','rhythm_answer'];
+const names=['Source Weaving','Pitch Source','Pitch Clip','Rhythm Source','Rhythm Clip','Alignment','Expression Source','Expression Clip','Instrument Source','Instrument Clip','HB Render Source','HB Render Clip','Note Ops Source','Note Ops Clip','Grid Holds Source','Grid Holds Clip','Gesture Source','Gesture Clip','Expression Alignment','Instrument Alignment','Rhythm Lane','Follow Amount','Instrument Read','HB Render Read','Instrument Position','HB Render Position','Head Pattern','Head 1 Offset','Head 2 Offset','Head 1 Position','Head 2 Position','Record Head XY','Spray Radius','Spray Seed','Duck Depth %','Duck Release','Rhythm Relation'];
 // Common assignments first; the stored value is always the actual raw note.
 // Every note remains selectable for custom kits, without another mode/knob.
 const commonRhythmNotes=[36,38,42,46,39,49,51];
@@ -27,7 +27,7 @@ const choices=[['Off','On'],['Own',...Array.from({length:16},(_,index)=>String(i
     Array.from({length:8},(_,index)=>String(index+1)),
     ['Own',...Array.from({length:16},(_,index)=>String(index+1))],
     Array.from({length:8},(_,index)=>String(index+1)),['Timeline','Fit to Window'],['Timeline','Fit to Window'],rhythmChoices,[],['Step','Linear'],['Step','Linear'],positionChoices,positionChoices,
-    ['Single','+ Reverse','+ PingPong','+ Forward'],...Array.from({length:2},()=>Array.from({length:16},(_,offset)=>String(offset))),positionChoices,positionChoices,['Off','On'],[],[],[],['1/16','1/8','1/4','1/2','1 bar']];
+    ['Single','+ Reverse','+ PingPong','+ Forward'],...Array.from({length:2},()=>Array.from({length:16},(_,offset)=>String(offset))),positionChoices,positionChoices,['Off','On'],[],[],[],['1/16','1/8','1/4','1/2','1 bar'],['Follow','Answer Offbeats']];
 export const sourceKeys=(role:number):string[]=>fields.map(field=>'joint_source_'+role+'_'+field);
 const numericMax:Record<number,number>={21:100,32:8,33:127,34:100};
 export const sourceParameters=[0,1,2,3].flatMap(role=>sourceKeys(role).map((key,index)=>{
@@ -66,7 +66,8 @@ function read(actor:number):number[] {
     if(values.length===32)values.push(0);
     if(values.length===33)values.push(0,0);
     if(values.length===35)values.push(0,2);
-    return values.length===37&&values.every(Number.isFinite)?values:[actor,0,-1,-1,-1,-1,0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,0,0,-1,100,0,0,0,0,1,0,0,0,0,0,0,0,0,2];
+    if(values.length===37)values.push(0);
+    return values.length===38&&values.every(Number.isFinite)?values:[actor,0,-1,-1,-1,-1,0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,0,0,-1,100,0,0,0,0,1,0,0,0,0,0,0,0,0,2,0];
 }
 export function sourcePanelGet(base:number,key:string):string|null {
     const target=identity(base,key);if(!target)return null;
@@ -88,7 +89,8 @@ export function sourcePanelSet(base:number,key:string,value:string):boolean {
     else values[field+1]=field===20?rhythmNotes[selected]:selected;
     beginEdit({key:'source-'+target.actor+'-'+field,verb:'Source Weaving',target:'Track '+(target.actor+1),close:CLOSE.IDLE,seq:true});
     // Keep compact legacy routes when optional controls are at their defaults.
-    if(values[35]===0&&values[36]===2)values.length=35;
+    if(values[37]===0)values.length=37;
+    if(values.length===37&&values[35]===0&&values[36]===2)values.length=35;
     if(values.length===35&&values[33]===0&&values[34]===0)values.length=33;
     if(values.length===33&&values[32]===0)values.length=32;
     if(values.length===32&&values[30]===0&&values[31]===0)values.length=30;

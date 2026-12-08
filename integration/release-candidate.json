@@ -1,9 +1,9 @@
 {
-  "version": "0.34.1-hbclean.376",
-  "previous_version": "0.34.1-hbclean.375",
+  "version": "0.34.1-hbclean.377",
+  "previous_version": "0.34.1-hbclean.376",
   "workflow": "chord-play.yml",
-  "title": "Movy 0.34.1-hbclean.376 \u2014 hold one note across Move, Launchpad and the harp",
-  "notes": "docs/chord-strings.md",
+  "title": "Movy 0.34.1-hbclean.377 \u2014 audition recipe variations and answer on offbeats",
+  "notes": "docs/session-player-completion.md",
   "assets": [
     "harmonybus-movy-module.tar.gz",
     "SHA256SUMS",
