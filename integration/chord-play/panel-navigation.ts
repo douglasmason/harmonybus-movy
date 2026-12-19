@@ -28,6 +28,13 @@ export function panelNavigation(ctl:any,enabled:()=>boolean,modeName:()=>string)
         appState.dirty=true;return ctl.pageIndex;
     };
     ctl.goToPage=(index:number,options:any={})=>{available();const result=jump(index,options);category=group(ctl.page);menu=false;return result;};
+    // The shared picker jumps internally, bypassing the public goToPage wrapper.
+    const selectSection=ctl.pickerSelect.bind(ctl);
+    ctl.pickerSelect=()=>{
+        const selected=selectSection();
+        if(selected && available()){category=group(ctl.page);menu=false;}
+        return selected;
+    };
     const navigation={
         restore(state:any):void {returnIndex=Number.isInteger(state?.returnIndex)?state.returnIndex:ctl.pageIndex;coreReturnIndex=Number.isInteger(state?.coreReturnIndex)?state.coreReturnIndex:0;if(state&&groups().includes(state.category)){category=state.category;menu=!!state.menu;choice=Math.max(0,groups().indexOf(category));}else if(state?.menu){category='Core';menu=true;choice=Math.max(0,Math.min(groups().length-1,state.choice??0));}},
         canMove(direction:number):boolean {
@@ -43,7 +50,7 @@ export function panelNavigation(ctl:any,enabled:()=>boolean,modeName:()=>string)
         isMenu:()=>available()&&menu,
         click():boolean {if(!available()||modal())return false;if(menu){category=groups()[choice]??'Core';menu=false;const first=indices()[0];if(first!==undefined)jump(first,{remember:false});}else open();appState.dirty=true;return true;},
         back():boolean {if(!available()||modal())return false;if(menu){if(category!=='Core'){menu=false;const target=ctl.pages[coreReturnIndex];jump(target&&group(target)==='Core'?coreReturnIndex:0,{remember:false});category='Core';}else close();}else if(category!=='Core')open();else return false;appState.dirty=true;return true;},
-        renderMenu():boolean {if(!available()||!menu)return false;renderBrowseView(groups().map(name=>({name:(name===category?'* ':'  ')+name})),choice,mode()+' > Settings','Left:back Click:enter');return true;},
+        renderMenu():boolean {if(!menu||!available()||ctl.pickerOpen)return false;renderBrowseView(groups().map(name=>({name:(name===category?'* ':'  ')+name})),choice,mode()+' > Settings','Left:back Click:enter');return true;},
         renderTrail():void {
             if(!available()||menu)return;
             const pages=indices(),position=Math.max(0,pages.indexOf(ctl.pageIndex));

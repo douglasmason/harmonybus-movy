@@ -85,7 +85,10 @@ jobs:
       - name: Shared controls and exact host ABI
         working-directory: movy
         run: |
-          bash ../schwung/tests/host/test_remote_ui_chain_positions.sh
+          # Chain-position coverage was added after 1.7.3.
+          if [[ "${{ matrix.host }}" != "a6f7ec9e5cf4d0df172a1dbc00b29d0b5eb67124" ]]; then
+            bash ../schwung/tests/host/test_remote_ui_chain_positions.sh
+          fi
           bash ../schwung/tests/host/test_remote_ui_panel_visible.sh
           node browser-test/abi-parity.mjs
           node browser-test/hb-schwung-host.mjs

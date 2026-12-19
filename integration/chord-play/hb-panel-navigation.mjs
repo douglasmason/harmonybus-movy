@@ -122,6 +122,18 @@ for(let index=0;index<normalCoreCount;index++)globalThis.onMidiMessageInternal([
 assert(normalNavigation.isMenu(),'Normal Play settings menu is visible');
 globalThis.onMidiMessageInternal([176,14,1]);
 assert.equal(normalNavigation.state().choice,1,'jog selects the second category');
+function shiftPicker(){
+ globalThis.onMidiMessageInternal([176,MoveShift,127]);
+ globalThis.onMidiMessageInternal([176,MoveMainButton,127]);
+ globalThis.onMidiMessageInternal([176,MoveMainButton,0]);
+ globalThis.onMidiMessageInternal([176,MoveShift,0]);
+ assert(normal.ctl.pickerOpen,'Shift+click opens the shared picker');
+ assert.equal(normalNavigation.renderMenu(),false,'Settings yields the screen to the picker');
+}
+shiftPicker();
+globalThis.onMidiMessageInternal([176,51,127]);globalThis.onMidiMessageInternal([176,51,0]);
+assert(!normal.ctl.pickerOpen && normalNavigation.isMenu(),'Back dismisses only the picker');
+assert.equal(normalNavigation.state().choice,1);
 const selectedGroup=normalNavigation.state().groups[normalNavigation.state().choice];
 globalThis.onMidiMessageInternal([176,MoveMainButton,127]);
 globalThis.onMidiMessageInternal([176,MoveMainButton,0]);
@@ -139,6 +151,12 @@ globalThis.onMidiMessageInternal([176,MoveMainButton,127]);globalThis.onMidiMess
 assert.equal(appState.currentView,(await import('../dist/esm/app/state.js')).VIEW_BROWSE,'plain Core click still opens module swap');
 globalThis.onMidiMessageInternal([176,51,127]);globalThis.onMidiMessageInternal([176,51,0]);
 assert.equal(appState.currentView,VIEW_KNOBS);
+normal.goToPage(normal.ctl.pages.findIndex(candidate=>candidate.keys?.includes('chord_mode')));
+shiftPicker();
+globalThis.onMidiMessageInternal([176,14,1]);
+globalThis.onMidiMessageInternal([176,MoveMainButton,127]);globalThis.onMidiMessageInternal([176,MoveMainButton,0]);
+assert(!normal.ctl.pickerOpen && !normalNavigation.isMenu());
+assert(normalNavigation.state().indices.includes(normal.pageIndex),'picker choice updates the active category');
 normal.goToPage(normal.ctl.pages.findIndex(candidate=>candidate.keys?.includes('chord_mode')));
 const previousPanel=normal.ctl.page.name;
 const buttons=await import('../dist/esm/seq/router-buttons.js');const {seqHandleMidi}=await import('../dist/esm/seq/router.js');
