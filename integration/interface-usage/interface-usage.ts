@@ -1,3 +1,4 @@
+import {saveFontWhenIdle} from './display.js';
 import {appState} from './state.js';
 import {seqState} from '../seq/state.js';
 import {panelSpec,PANEL_LAYOUT_VERSION,normalizedMode} from '../renderer/panel-catalog.js';
@@ -76,6 +77,7 @@ export function usageAction(key:string,shift:boolean):boolean{
 }
 /** Synchronous device file APIs stay out of playback and active gestures. No timer is added. */
 export function tickInterfaceUsage(now=Date.now()):void{
+    saveFontWhenIdle();
     if(!initialized||(!dirty&&!exportPending&&!purgePending)||seqState.playing||seqState.recording||held.size||now-lastInput<3000||now<retryAfter)return;
     if(!exportPending&&!purgePending&&now-lastSave<60000)return;
     lastSave=now;

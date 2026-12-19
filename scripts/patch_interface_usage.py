@@ -46,8 +46,8 @@ function dispatchMidiMessageInternal(data: number[]): void {""")
     source = "import {initFont} from './display.js';\nimport {initInterfaceUsage} from './interface-usage.js';\n" + path.read_text()
     path.write_text(replace_once(source, 'export function init(): void {', 'export function init(): void {\n    initInterfaceUsage();\n    initFont();'))
     path = root / 'src/app/tick.ts'
-    source = "import {saveFontWhenIdle} from './display.js';\nimport {tickInterfaceUsage} from './interface-usage.js';\n" + path.read_text()
-    path.write_text(replace_once(source, '    perfProbeTick();', '    perfProbeTick();\n    tickInterfaceUsage();\n    saveFontWhenIdle();'))
+    source = "import {tickInterfaceUsage} from './interface-usage.js';\n" + path.read_text()
+    path.write_text(replace_once(source, '    perfProbeTick();', '    perfProbeTick();\n    tickInterfaceUsage();'))
 
     path = root / 'build/browser.mjs'
     source = path.read_text()
