@@ -37,11 +37,11 @@ def patch_panel_navigation(root: Path) -> None:
     path = root / 'src/app/tick.ts'
     source = path.read_text().replace('const isFullScreenView = gridActive() ||', 'const isFullScreenView = !!touchPage?.navigationTrail || gridActive() ||')
     source = replace_once(source,
-        '            renderKnobsView(vm, jogHintVisible(), appState.activeTrack.index,\\n'
+        '            renderKnobsView(vm, jogHintVisible(), appState.activeTrack.index,\n'
         '                            schwungBodyFor(activeModel, stepAvail && stepPageState.selected),',
-        '            const categoryMenu = activeModel && !(stepAvail && stepPageState.selected)\\n'
-        '                && schwungActiveFor(appState.activeTrack.index, activeModel.getComponentKey())?.ctl.hbNavigation?.isMenu();\\n'
-        '            renderKnobsView(vm, jogHintVisible() && !categoryMenu, appState.activeTrack.index,\\n'
+        '            const categoryMenu = activeModel && !(stepAvail && stepPageState.selected)\n'
+        '                && schwungActiveFor(appState.activeTrack.index, activeModel.getComponentKey ? activeModel.getComponentKey() : \'synth\')?.ctl.hbNavigation?.isMenu();\n'
+        '            renderKnobsView(vm, jogHintVisible() && !categoryMenu, appState.activeTrack.index,\n'
         '                            schwungBodyFor(activeModel, stepAvail && stepPageState.selected),')
     path.write_text(source)
 
@@ -61,7 +61,7 @@ def patch_panel_navigation(root: Path) -> None:
     # because the custom category menu is not a Schwung controller door.
     source = replace_once(source,
         '                    || spc.ctl.state.touched >= 0)) {',
-        '                    || (appState.currentView === VIEW_KNOBS && spc.ctl.hbNavigation?.isMenu())\\n'
+        '                    || (appState.currentView === VIEW_KNOBS && spc.ctl.hbNavigation?.isMenu())\n'
         '                    || spc.ctl.state.touched >= 0)) {')
     source = replace_once(source, 'if (!intent) return;         /* a layer came down; that was the press */', "if (!intent) return;         /* a layer came down; that was the press */\n                if(intent.action==='exit'&&spb.moduleId==='harmonybus'&&returnPreviousInputView())return;")
     path.write_text(source)
