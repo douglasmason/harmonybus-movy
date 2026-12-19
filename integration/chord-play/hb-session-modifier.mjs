@@ -134,3 +134,8 @@ assert(!terrain.ctl.hbNavigation.active(),'Field terrain has no category list');
 for(let index=1;index<terrain.pageCount;index++){cc(14,1);assert.equal(terrain.pageIndex,index);}
 for(let index=terrain.pageCount-2;index>=0;index--){cc(14,127);assert.equal(terrain.pageIndex,index);}
 chooseMode(7);walkGroups(settings.settingsPage(),'HB Settings');
+
+const fontControl=await import('../dist/esm/app/interface-usage.js');
+assert.equal(settings.settingsPage().keyAt(4),'ui_primary_font');
+cc(75,1);assert.equal(fontControl.fontValue(),'Block','Settings owns K5');
+cc(75,127);assert.equal(fontControl.fontValue(),'Mixed');
