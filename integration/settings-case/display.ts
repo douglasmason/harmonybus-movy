@@ -7,7 +7,7 @@ const path='/data/UserData/schwung/movy-primary-font.txt';
 let pending=false,after=0;
 
 export function initFont():void {
-    try {if(typeof host_read_file==='function')selectPrimaryFont(host_read_file(path)?.trim());} catch { /* First launch. */ }
+    try {if(typeof host_read_file==='function')selectPrimaryFont(host_read_file(path)?.trim()??'Mixed');} catch { /* First launch. */ }
 }
 export function fontValue():string {return primaryFont();}
 export function changeFont(value:string):void {
