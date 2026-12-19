@@ -260,8 +260,11 @@ export function gridMidi(data:number[]):boolean {
     if(type===176&&[62,63,54,55].includes(key)){if(value)gridNavigate('move',key===62?-1:key===63?1:0,key===54?-1:key===55?1:0);return true;}
     if(type===176&&key===14){
         const delta=value<64?value:value-128;
-        if(overview){if(delta>0){overview=false;gridPage().goToPage(Math.min(gridPage().pageCount-1,delta-1));}}
-        else{const page=gridPage();if(page.pageIndex+delta<0)overview=true;else page.changePage(delta);}
+        if(overview){if(delta>0){overview=false;gridPage().goToPage(0);}}
+        else{const page=gridPage();const nav=page.ctl.hbNavigation;
+            if(delta<0 && !page.ctl.pickerOpen && !page.ctl.state.menuEntered &&
+               !(nav ? nav.canMove(-1) : page.pageIndex>0))overview=true;
+            else if(delta)page.changePage(delta);}
         appState.dirty=true;return true;
     }
     if(overview&&type===176&&key===51){if(value)returnPreviousInputView();return true;}
@@ -269,7 +272,6 @@ export function gridMidi(data:number[]):boolean {
     const page=gridPage();
     if(type===176&&key>=71&&key<=78){page.knobTurn(key-71,value<64?value:value-128);appState.dirty=true;return true;}
     if((type===128||type===144)&&key<8){if(down)touched.set(key,page);page.knobTouch(key,down);appState.dirty=true;return true;}
-    if(type===176&&key===14){page.changePage(value<64?value:value-128);appState.dirty=true;return true;}
     if(type===176&&key===MoveMainButton){if(value)page.click(appState.shiftHeld);appState.dirty=true;return true;}
     if(type===176&&key===51){if(value&&page.back()?.action==='exit'){overview=true;appState.dirty=true;}return true;}
     return false;

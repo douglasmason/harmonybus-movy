@@ -1,3 +1,4 @@
+import { musicalToken } from '../font/primary.mjs';
 import { OPERATION_TOKEN_LABELS } from '../operation-catalog.js';
 import type { RelativeFeedback } from '../keyboard/relative-feedback.js';
 /** Compact musical context from the existing pad snapshot. ASCII fits Move's font. */
@@ -108,10 +109,7 @@ export function drawHarmonyFooter(text:string):void{
     let x=1;
     for(const token of fitFooter(text).split(/(\s+)/)){
         if(!token)continue;
-        const bare=token.replace(/^[\[>]+|[\]]+$/g,'');
-        const roman=/^(?:sub)?[b#]?[ivIV]+(?:maj|min|sus|dim|aug|[0-9ho+#-])*(?:\/[b#]?[ivIV]+)?$/.test(bare);
-        const chord=/^[A-G][#b]?(?:maj|min|dim|aug|sus|add|m|M|h|o|[0-9b#+-])*(?:\/[A-G][#b]?)?$/.test(bare);
-        drawGlyphRun(x,58,token,1,roman||chord?notationGlyph:code=>G[code-32]??null,5,-1);
+        drawGlyphRun(x,58,token,1,musicalToken(token)?notationGlyph:code=>G[code-32]??null,5,-1);
         x+=fontWidth(token)-1;
     }
 }

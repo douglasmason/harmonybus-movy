@@ -120,8 +120,18 @@ export function fontPrint5x3(ctx: {fillRect(x: number, y: number, width: number,
                      [[4, 0, data[0], 5, *data[1:]] for data in compact.values()])
     append_lowercase(pages / 'font_tamzen6x12.mjs', 'G', tamzen_lowercase(schwung_root))
 
+    shutil.copy2(assets / 'primary.mjs', root / 'src/font/primary.mjs')
+    shutil.copy2(assets / 'display.ts', root / 'src/app/display.ts')
+    (root / 'src/font/primary.d.mts').write_text(
+        """export function primaryFont(): string;
+export function selectPrimaryFont(value: string): void;
+export function primaryLabel(text: string): string;
+export function musicalToken(text: string): boolean;
+""")
     path: Path = pages / 'render_page_movy.mjs'
-    source: str = path.read_text()
+    source: str = "import {primaryLabel} from '../../../../font/primary.mjs';\n" + path.read_text()
+    source = replace_once(source, 'labelVerbatim(declared, g.cellW)', 'labelVerbatim(primaryLabel(declared), g.cellW)')
+    source = replace_once(source, 'labelForCell(meta.label || meta.key, g.cellW)', 'labelForCell(primaryLabel(meta.label || meta.key), g.cellW)')
     source = replace_once(source,
         '/** Uppercase, ascii-folded — the register this grid sets in. font4x5 has no\n *  lowercase, so a mixed-case name would silently lose glyphs. */',
         '/** Fold unsupported Unicode while preserving musical and authored case. */')

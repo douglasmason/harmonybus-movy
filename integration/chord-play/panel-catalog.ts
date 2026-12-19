@@ -33,7 +33,7 @@ for(const family of ['Sound','Conductor','Comp','Melody']){
     }
 }
 const groupOrder=['Sound','Conductor Content','Chord Editing','Conductor Settings','Root','Bass','Comp','Melody','Melody Mapping','Melody Sound','Melody Operations','Song Sections','Recording','Operation Settings','Harmony & Timing','Harmony & Scales','Chords & Arp','Rhythm & Motifs','Mapping','Libraries','Defaults','Display','Routing','Diagnostics','Usage','Setup','Other Settings'];
-export function normalizedMode(name:string):string{return name.replace(/ Setup$/, '').replace(/^Play$/, 'Normal Play').replace(/^Joint$/, 'Joint Play');}
+export function normalizedMode(name:string):string{return name.replace(/^Grid Window$/, 'Grid Sequencer').replace(/ Setup$/, '').replace(/^Play$/, 'Normal Play').replace(/^Joint$/, 'Joint Play');}
 const specCache=new WeakMap<object,Map<string,PanelSpec>>();
 /** Generated overflow retains its owner's group, but never inherits a Core slot. */
 export function panelSpec(modeName:string,page:any):PanelSpec{
