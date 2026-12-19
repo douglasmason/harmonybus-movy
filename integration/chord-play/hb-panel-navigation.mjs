@@ -54,6 +54,27 @@ const pixels=new Uint8Array(128*64),oldClear=globalThis.clear_screen,oldFill=glo
 globalThis.clear_screen=()=>pixels.fill(0);
 globalThis.fill_rect=(x,y,width,height,color)=>{x=Math.trunc(x);y=Math.trunc(y);width=Math.trunc(width);height=Math.trunc(height);for(let row=Math.max(0,y);row<Math.min(64,y+height);row++)for(let column=Math.max(0,x);column<Math.min(128,x+width);column++)pixels[row*128+column]=color?1:0;};
 try {
+ const {renderBrowseView}=await import('../dist/esm/renderer/browse-view.js');
+ const trackPage=schwungPageFor(0,'midi_fx1');
+ const nav=trackPage.ctl.hbNavigation;
+ const labels=new Map([['Harmony & Timing','Timing & Root'],['Harmony & Scales','Key & Scales'],['Chords & Arp','Chords & Arp']]);
+ trackPage.goToPage(0);
+ trackPage.ctl.state.touched=-1;trackPage.ctl.state.peek=null;trackPage.ctl.state.hintLines=null;
+ const coreCount=nav.state().indices.length;
+ for(let step=0;step<coreCount;step++)trackPage.changePage(1);
+ const groups=nav.state().groups;
+ for(const [group,label] of labels){
+  const target=groups.indexOf(group);
+  assert(target>=0,group);
+  const delta=target-nav.state().choice;
+  for(let step=0;step<Math.abs(delta);step++)trackPage.changePage(Math.sign(delta));
+  assert(nav.renderMenu());
+  const actual=pixels.slice(128*10,128*55);
+  renderBrowseView(groups.map(name=>({name:'  '+(labels.get(name)??name)})),target,'Normal Play > Settings','Left:back Click:enter');
+  assert.deepEqual(actual,pixels.slice(128*10,128*55),label+' on Move');
+  assert(fontWidth('* '+label)<=126);
+ }
+ trackPage.goToPage(0);
  for(const current of [schwungPageFor(0,'midi_fx1'),chordPage()]){
   current.goToPage(0);current.ctl.state.touched=-1;current.ctl.state.peek=null;
   clear_screen();current.ctl.render({fillRect:fill_rect,print:fontPrint,textWidth:fontWidth},{title:'HarmonyBus',bands:{header:false,bank:false,footer:false}});
