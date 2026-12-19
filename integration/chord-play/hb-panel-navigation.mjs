@@ -112,6 +112,52 @@ assert(seqState.sessionMode,'Normal Play top-level Back returns to the originati
 console.log('Actual Back dispatcher returns a normal HB track panel to Clips');
 seqState.sessionMode=false;appState.currentView=VIEW_KNOBS;
 const normal=schwungPageFor(0,'midi_fx1');normal.goToPage(normal.ctl.pages.findIndex(candidate=>candidate.keys?.includes('chord_mode')));
+// Exercise the physical jog path, not just the page controller. A category
+// menu must take the click before the ordinary module swap fallback.
+normal.goToPage(0);
+normal.ctl.state.touched=-1;normal.ctl.state.peek=null;normal.ctl.state.hintLines=null;
+const normalNavigation=normal.ctl.hbNavigation;
+const normalCoreCount=normalNavigation.state().indices.length;
+for(let index=0;index<normalCoreCount;index++)globalThis.onMidiMessageInternal([176,14,1]);
+assert(normalNavigation.isMenu(),'Normal Play settings menu is visible');
+globalThis.onMidiMessageInternal([176,14,1]);
+assert.equal(normalNavigation.state().choice,1,'jog selects the second category');
+function shiftPicker(){
+ globalThis.onMidiMessageInternal([176,MoveShift,127]);
+ globalThis.onMidiMessageInternal([176,MoveMainButton,127]);
+ globalThis.onMidiMessageInternal([176,MoveMainButton,0]);
+ globalThis.onMidiMessageInternal([176,MoveShift,0]);
+ assert(normal.ctl.pickerOpen,'Shift+click opens the shared picker');
+ assert.equal(normalNavigation.renderMenu(),false,'Settings yields the screen to the picker');
+}
+shiftPicker();
+globalThis.onMidiMessageInternal([176,51,127]);globalThis.onMidiMessageInternal([176,51,0]);
+assert(!normal.ctl.pickerOpen && normalNavigation.isMenu(),'Back dismisses only the picker');
+assert.equal(normalNavigation.state().choice,1);
+const selectedGroup=normalNavigation.state().groups[normalNavigation.state().choice];
+globalThis.onMidiMessageInternal([176,MoveMainButton,127]);
+globalThis.onMidiMessageInternal([176,MoveMainButton,0]);
+assert.equal(appState.currentView,VIEW_KNOBS,'physical jog click must not open the module swap browser');
+assert(!normalNavigation.isMenu(),'physical jog click enters the category');
+assert.equal(normalNavigation.state().category,selectedGroup);
+assert.equal(normal.pageIndex,normalNavigation.state().indices[0]);
+globalThis.onMidiMessageInternal([176,51,127]);globalThis.onMidiMessageInternal([176,51,0]);
+assert(normalNavigation.isMenu(),'Back returns to Settings');
+assert.equal(normalNavigation.state().groups[normalNavigation.state().choice],selectedGroup);
+globalThis.onMidiMessageInternal([176,51,127]);globalThis.onMidiMessageInternal([176,51,0]);
+assert(!normalNavigation.isMenu() && !seqState.sessionMode,'second Back returns to Core');
+assert.equal(appState.currentView,VIEW_KNOBS);
+globalThis.onMidiMessageInternal([176,MoveMainButton,127]);globalThis.onMidiMessageInternal([176,MoveMainButton,0]);
+assert.equal(appState.currentView,(await import('../dist/esm/app/state.js')).VIEW_BROWSE,'plain Core click still opens module swap');
+globalThis.onMidiMessageInternal([176,51,127]);globalThis.onMidiMessageInternal([176,51,0]);
+assert.equal(appState.currentView,VIEW_KNOBS);
+normal.goToPage(normal.ctl.pages.findIndex(candidate=>candidate.keys?.includes('chord_mode')));
+shiftPicker();
+globalThis.onMidiMessageInternal([176,14,1]);
+globalThis.onMidiMessageInternal([176,MoveMainButton,127]);globalThis.onMidiMessageInternal([176,MoveMainButton,0]);
+assert(!normal.ctl.pickerOpen && !normalNavigation.isMenu());
+assert(normalNavigation.state().indices.includes(normal.pageIndex),'picker choice updates the active category');
+normal.goToPage(normal.ctl.pages.findIndex(candidate=>candidate.keys?.includes('chord_mode')));
 const previousPanel=normal.ctl.page.name;
 const buttons=await import('../dist/esm/seq/router-buttons.js');const {seqHandleMidi}=await import('../dist/esm/seq/router.js');
 buttons.resetInputModeSelector();seqHandleMidi([176,50,127],false);seqHandleMidi([176,50,0],false);

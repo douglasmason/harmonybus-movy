@@ -11,6 +11,8 @@ from pathlib import Path
 
 SCHWUNG_BASE_REF: str = 'a6f7ec9e5cf4d0df172a1dbc00b29d0b5eb67124'
 SCHWUNG_REF: str = '35f401c3876557606ee44fbc9f3e363a6e39fb84'
+SCHWUNG_1100_REF: str = '753ee1ab6c8b67743eabfe0a6583a5cd707d00aa'
+SCHWUNG_SURFACE_REF: str = 'd6f9764438c7356baf0c2bef841e7a74706e6216'
 
 
 def replace_once(source: str, before: str, after: str) -> str:
@@ -74,8 +76,8 @@ def patch_settings_case(root: Path) -> None:
     schwung_root: Path = Path(os.environ.get('SCHWUNG_ROOT', str(root.parent / 'schwung'))).resolve()
     revision: str = subprocess.check_output(
         ['git', '-C', str(schwung_root), 'rev-parse', 'HEAD'], text=True).strip()
-    if revision not in (SCHWUNG_BASE_REF, SCHWUNG_REF):
-        raise RuntimeError(f'Shared UI requires Schwung 1.7.3 or 1.8.2 sources, got {revision}')
+    if revision not in (SCHWUNG_BASE_REF, SCHWUNG_REF, SCHWUNG_1100_REF, SCHWUNG_SURFACE_REF):
+        raise RuntimeError(f'Shared UI requires a pinned Schwung revision, got {revision}')
     if subprocess.check_output(['git', '-C', str(schwung_root), 'diff', 'HEAD', '--',
                                 'src/shared', 'fonts/tamzen'], text=True):
         raise RuntimeError('Shared UI inputs have uncommitted changes')
