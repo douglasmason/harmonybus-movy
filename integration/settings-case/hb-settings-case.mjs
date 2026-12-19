@@ -118,3 +118,15 @@ const door=readFileSync(new URL('../src/renderer/schwung-lib.ts',import.meta.url
 assert.equal((door.match(/import\('\.\.\/vendor\/schwung\/shared\/param_pages\//g)||[]).length,6);
 assert(!door.includes("import('/data/UserData/schwung/shared/param_pages/"));
 console.log('Mixed-case settings: all 26 letters in five fonts, labels, values, enum boxes, shared chord/setup panels and packaged library pass');
+
+const display=await import('../dist/esm/app/display.js');
+const primary=await import('../src/font/primary.mjs');
+primary.selectPrimaryFont('Block');
+assert.equal(primary.primaryLabel('Play ii II vii VII Dm DM [Dm] V/ii'),'PLAY ii II vii VII Dm DM [Dm] V/ii');
+const blockChord=capture(()=>renderer.drawEnumSquare(ctx,10,0,'Dm'));
+primary.selectPrimaryFont('Mixed');
+assert.deepEqual(blockChord,capture(()=>renderer.drawEnumSquare(ctx,10,0,'Dm')));
+display.changeFont('Block');
+assert.notDeepEqual(capture(()=>normal.render('Normal Play')),normalPixels,'block interface draws different pixels');
+display.changeFont('Mixed');
+assert.deepEqual(capture(()=>normal.render('Normal Play')),normalPixels,'restoring Mixed returns original pixels');
