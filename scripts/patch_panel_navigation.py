@@ -36,13 +36,12 @@ def patch_panel_navigation(root: Path) -> None:
 
     path = root / 'src/app/tick.ts'
     source = path.read_text().replace('const isFullScreenView = gridActive() ||', 'const isFullScreenView = !!touchPage?.navigationTrail || gridActive() ||')
+    # patch_touch_frame has already split the body and bank out of the draw call.
     source = replace_once(source,
-        '            renderKnobsView(vm, jogHintVisible(), appState.activeTrack.index,\n'
-        '                            schwungBodyFor(activeModel, stepAvail && stepPageState.selected),',
-        '            const categoryMenu = activeModel && !(stepAvail && stepPageState.selected)\n'
-        '                && schwungActiveFor(appState.activeTrack.index, activeModel.getComponentKey ? activeModel.getComponentKey() : \'synth\')?.ctl.hbNavigation?.isMenu();\n'
-        '            renderKnobsView(vm, jogHintVisible() && !categoryMenu, appState.activeTrack.index,\n'
-        '                            schwungBodyFor(activeModel, stepAvail && stepPageState.selected),')
+        'renderKnobsView(vm, jogHintVisible(), appState.activeTrack.index, body, bank)',
+        'renderKnobsView(vm, jogHintVisible() && !(body && activeModel && '
+        "schwungActiveFor(appState.activeTrack.index, activeModel.getComponentKey ? activeModel.getComponentKey() : 'synth')?.ctl.hbNavigation?.isMenu()), "
+        'appState.activeTrack.index, body, bank)')
     path.write_text(source)
 
     path = root / 'src/renderer/hb-step-panels.ts'
