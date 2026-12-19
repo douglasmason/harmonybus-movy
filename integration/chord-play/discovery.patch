@@ -68,7 +68,7 @@ index de1e90d7..edbd78e2 100644
  }
 -const groupOrder=['Sound','Conductor Content','Chord Editing','Conductor Settings','Root','Bass','Comp','Melody','Melody Mapping','Melody Sound','Melody Operations','Song Sections','Recording','Operation Settings','Harmony & Timing','Harmony & Scales','Chords & Arp','Rhythm & Motifs','Mapping','Libraries','Defaults','Display','Routing','Diagnostics','Usage','Setup','Other Settings'];
 +const groupOrder=['Sound','Discovery','Conductor Content','Chord Editing','Conductor Settings','Root','Bass','Comp','Melody','Melody Mapping','Melody Sound','Melody Operations','Song Sections','Recording','Operation Settings','Harmony & Timing','Harmony & Scales','Chords & Arp','Rhythm & Motifs','Mapping','Libraries','Defaults','Display','Routing','Diagnostics','Usage','Setup','Other Settings'];
- export function normalizedMode(name:string):string{return name.replace(/ Setup$/, '').replace(/^Play$/, 'Normal Play').replace(/^Joint$/, 'Joint Play');}
+ export function normalizedMode(name:string):string{return name.replace(/^Grid Window$/, 'Grid Sequencer').replace(/ Setup$/, '').replace(/^Play$/, 'Normal Play').replace(/^Joint$/, 'Joint Play');}
  const specCache=new WeakMap<object,Map<string,PanelSpec>>();
  /** Generated overflow retains its owner's group, but never inherits a Core slot. */
 diff --git a/src/seq/chord-play.ts b/src/seq/chord-play.ts
