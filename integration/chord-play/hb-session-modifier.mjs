@@ -137,5 +137,7 @@ chooseMode(7);walkGroups(settings.settingsPage(),'HB Settings');
 
 const fontControl=await import('../dist/esm/app/interface-usage.js');
 assert.equal(settings.settingsPage().keyAt(4),'ui_primary_font');
-cc(75,1);assert.equal(fontControl.fontValue(),'Block','Settings owns K5');
-cc(75,127);assert.equal(fontControl.fontValue(),'Mixed');
+midi([144,4,127]);cc(75,1);midi([128,4,0]);assert.equal(fontControl.fontValue(),'Block','Settings owns K5');
+midi([144,4,127]);cc(75,127);midi([128,4,0]);
+for(let frame=0;frame<8;frame++){now+=100;settings.tickSettings();}
+assert.equal(fontControl.fontValue(),'Mixed');
