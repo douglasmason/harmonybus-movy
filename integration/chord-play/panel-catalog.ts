@@ -58,3 +58,16 @@ export function panelSpec(modeName:string,page:any):PanelSpec{
     return result;
 }
 export function orderPanelGroups(groups:string[]):string[]{return groups.sort((a,b)=>(groupOrder.indexOf(a)<0?999:groupOrder.indexOf(a))-(groupOrder.indexOf(b)<0?999:groupOrder.indexOf(b)));}
+
+// Keep persisted category names and page order independent of the Move display.
+const displayNames=new Map<string,string>([
+    ['Harmony & Timing','Timing & Root'],
+    ['Harmony & Scales','Key & Scales'],
+    ['Conductor Content','Clips & Motifs'],
+    ['Conductor Settings','Conductor Setup'],
+    ['Melody Mapping','Map Melody'],
+    ['Melody Operations','Ops for Melody'],
+]);
+export function groupLabel(name:string):string {
+    return displayNames.get(name)??name;
+}

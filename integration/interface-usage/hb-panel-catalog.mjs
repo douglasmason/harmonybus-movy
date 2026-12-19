@@ -1,7 +1,7 @@
 import './hb-chord-play.mjs';
 import assert from 'node:assert/strict';
 const {createSchwungPage}=await import('../dist/esm/renderer/schwung-page.js');
-const {panelSpec}=await import('../dist/esm/renderer/panel-catalog.js');
+const {panelSpec,groupLabel}=await import('../dist/esm/renderer/panel-catalog.js');
 const {portFor}=await import('../dist/esm/track/registry.js');
 const {appState}=await import('../dist/esm/app/state.js');
 const {seqState}=await import('../dist/esm/seq/state.js');
@@ -13,7 +13,18 @@ const {settingsPage}=await import('../dist/esm/seq/hb-settings.js');
 const {restoreJoint,setJointEnabled}=await import('../dist/esm/seq/joint-play.js');
 seqState.sessionMode=false;restoreJoint(null);setJointEnabled(true);joint.resetJointPanels();field.setFieldEnabled(true);
 const pages={'Normal Play':createSchwungPage(portFor(3),'midi_fx1',{harmonyMode:0}),'Motif Play':createSchwungPage(portFor(3),'midi_fx1',{harmonyMode:2}),'Chord Play':chord.chordPage(),'Joint Play':joint.jointPage(),'Grid Sequencer':gridPage(),'Field Play':field.fieldPage(),'HB Settings':settingsPage()};
+const {fontWidth}=await import('../dist/esm/font/index.js');
 for(const [mode,surface] of Object.entries(pages)){
+ const groups=new Set(surface.ctl.pages.map(page=>panelSpec(mode,page).group));
+ groups.delete('Core');
+ const firstWords=new Set();
+ for(const group of groups){
+  const label=groupLabel(group);
+  const first=label.trim().split(/\s+/)[0].toLowerCase();
+  assert(first && !firstWords.has(first),mode+' repeats a Settings prefix: '+label);
+  firstWords.add(first);
+  assert(fontWidth('* '+label)<=126,mode+' clips the selected group: '+label);
+ }
  for(const page of surface.ctl.pages)assert(panelSpec(mode,page).known,mode+' missing catalog entry '+page.level);
  console.log('CATALOG',mode,JSON.stringify(Object.fromEntries([...new Set(surface.ctl.pages.map(page=>panelSpec(mode,page).group))].map(group=>[group,surface.ctl.pages.filter(page=>panelSpec(mode,page).group===group).length]))));
 }
