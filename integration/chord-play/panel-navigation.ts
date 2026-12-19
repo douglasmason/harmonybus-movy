@@ -26,17 +26,25 @@ export function panelNavigation(ctl:any,enabled:()=>boolean,modeName:()=>string)
     const groups=():string[]=>orderPanelGroups([...new Set<string>((ctl.pages??[]).map(group))].filter(name=>name!=='Core'));
     let previousMode='';
     const available=():boolean=>{if(previousMode!==mode()){previousMode=mode();category='Core';menu=false;}return enabled()&&groups().length>0;};
-    const indices=():number[]=>(ctl.pages??[]).flatMap((page:any,index:number)=>group(page)===category?[index]:[]).sort((a:number,b:number)=>panelSpec(mode(),ctl.pages[a]).order-panelSpec(mode(),ctl.pages[b]).order);
+    const indices=(name=category):number[]=>(ctl.pages??[]).flatMap((page:any,index:number)=>group(page)===name?[index]:[]).sort((a:number,b:number)=>panelSpec(mode(),ctl.pages[a]).order-panelSpec(mode(),ctl.pages[b]).order);
     const modal=():boolean=>!!(ctl.state.peek||ctl.state.pickerOpen||ctl.state.hintLines||ctl.state.menuEntered);
     function close():void {menu=false;jump(Math.max(0,Math.min(ctl.pages.length-1,returnIndex)),{remember:false});category=group(ctl.page);appState.dirty=true;}
+    // Turning past the first row follows panel order. Back still uses history.
+    function returnToLastCore():void {
+        const core=indices('Core');
+        if(!core.length)return;
+        menu=false;
+        category='Core';
+        jump(core[core.length-1],{remember:false});
+    }
     function open():void {returnIndex=ctl.pageIndex;if(category==='Core')coreReturnIndex=returnIndex;const names=groups();choice=Math.max(0,names.indexOf(category));menu=true;appState.dirty=true;}
     ctl.onJog=(delta:number,options:any={})=>{
         if(!available()||ctl.state.pickerOpen||ctl.state.menuEntered)return jog(delta,options);
         ctl.state.peek=null;ctl.state.hintLines=null;
-        if(menu){if(delta<0){if(choice===0)close();else choice--;}else if(delta>0)choice=Math.min(groups().length-1,choice+1);appState.dirty=true;return ctl.pageIndex;}
+        if(menu){if(delta<0){if(choice===0)returnToLastCore();else choice--;}else if(delta>0)choice=Math.min(groups().length-1,choice+1);appState.dirty=true;return ctl.pageIndex;}
         const pages=indices(),position=pages.indexOf(ctl.pageIndex),next=position+Math.sign(delta);
         if(next<0&&category!=='Core'){open();return ctl.pageIndex;}
-        if(next>=pages.length&&category==='Core'){open();return ctl.pageIndex;}
+        if(next>=pages.length){open();return ctl.pageIndex;}
         if(next>=0&&next<pages.length)jump(pages[next],{remember:false});
         appState.dirty=true;return ctl.pageIndex;
     };
@@ -55,9 +63,9 @@ export function panelNavigation(ctl:any,enabled:()=>boolean,modeName:()=>string)
             if(ctl.state.pickerOpen)return bound(ctl.state.pickerIndex,ctl.state.pickerEntries.length);
             if(ctl.state.menuEntered&&ctl.page?.entries)return bound(ctl.menuIndex(),ctl.page.entries.length);
             if(!available())return bound(ctl.pageIndex,ctl.pages.length);
-            if(menu)return direction<0||choice<groups().length-1;
+            if(menu)return direction<0?choice>0||indices('Core').length>0:choice<groups().length-1;
             const pages=indices(),position=pages.indexOf(ctl.pageIndex);
-            return direction<0?position>0||category!=='Core':position<pages.length-1||category==='Core';
+            return direction>0||position>0||category!=='Core';
         },
         active:available,
         isMenu:()=>available()&&menu,

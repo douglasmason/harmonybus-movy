@@ -27,11 +27,18 @@ assert(navigation.canMove(-1),'first group panel advertises the return to its se
 const compChoice=navigation.state().groups.indexOf('Comp');page.changePage(-1);
 assert(navigation.isMenu());assert.equal(navigation.state().choice,compChoice,'left returns to the selected group');
 page.click();assert.equal(page.pageIndex,navigation.state().indices[0]);
-for(let index=0;index<40;index++)page.changePage(1);
+const compPages=navigation.state().indices;
+for(let index=1;index<compPages.length;index++)page.changePage(1);
+assert.equal(page.pageIndex,compPages.at(-1));
+assert(navigation.canMove(1));
+page.changePage(1);assert(navigation.isMenu());assert.equal(navigation.state().choice,compChoice);
+page.changePage(1);assert.equal(navigation.state().choice,compChoice+1);
+page.changePage(-1);page.click();
 assert.equal(navigation.state().category,'Comp');assert(page.ctl.page.level.startsWith('cp_Comp_'));
 selectTrack(4);const other=chordPage();assert.equal(other.ctl.page.name,page.ctl.page.name);assert.equal(other.ctl.hbNavigation.state().category,'Comp');
 other.back();assert(other.ctl.hbNavigation.isMenu());selectTrack(0);assert(chordPage().ctl.hbNavigation.isMenu(),'track change preserves category-list location');
-page=chordPage();navigation=page.ctl.hbNavigation;while(navigation.state().choice>0)page.changePage(-1);assert(navigation.isMenu());assert.equal(navigation.state().choice,0);page.changePage(-1);assert(!navigation.isMenu());assert.equal(navigation.state().category,'Comp');
+page=chordPage();navigation=page.ctl.hbNavigation;while(navigation.state().choice>0)page.changePage(-1);assert(navigation.isMenu());assert.equal(navigation.state().choice,0);page.changePage(-1);assert(!navigation.isMenu());assert.equal(navigation.state().category,'Core');
+assert.equal(page.pageIndex,navigation.state().indices.at(-1),'left exits to the eighth Chord Play panel after switching tracks');
 const settings=settingsPage();assert(settings.ctl.pages.some(candidate=>candidate.keys?.includes('track_role')));
 assert(!settings.ctl.pages.some(candidate=>candidate.keys?.includes('chord_mode')),'HB Settings does not duplicate musical chord controls');
 assert(settings.ctl.hbNavigation.state().groups.includes('Diagnostics'));
@@ -44,6 +51,9 @@ assert.deepEqual(page.ctl.page.keys.slice(0,7),['cp_conductor','cp_bass_track','
 for(const [key,label] of [['cp_conductor','Cond'],['cp_bass_track','Bass'],['cp_comp','Comp'],['cp_melody','Mel']])assert.equal(page.ctl.state.metaIndex.get(key).short_name,label);
 page.changePage(-1);assert(navigation.isMenu());assert.equal(navigation.state().groups[navigation.state().choice],'Setup');
 page.click();assert.equal(page.pageIndex,setupIndex,'single-page Setup reopens in place');
+assert(navigation.canMove(1));page.changePage(1);
+assert(navigation.isMenu());assert.equal(navigation.state().groups[navigation.state().choice],'Setup');
+page.click();
 console.log('Panel categories: core boundary, restricted jog, read-free menus, inert knobs, back trail and track continuity pass');
 // Render through Movy's outer chrome, not just the isolated parameter page.
 const {renderKnobsView}=await import('../dist/esm/renderer/knob-view.js');
@@ -156,7 +166,8 @@ const normal=schwungPageFor(0,'midi_fx1');normal.goToPage(normal.ctl.pages.findI
 normal.goToPage(0);
 normal.ctl.state.touched=-1;normal.ctl.state.peek=null;normal.ctl.state.hintLines=null;
 const normalNavigation=normal.ctl.hbNavigation;
-const normalCoreCount=normalNavigation.state().indices.length;
+const normalCore=normalNavigation.state().indices;
+const normalCoreCount=normalCore.length;
 for(let index=0;index<normalCoreCount;index++)globalThis.onMidiMessageInternal([176,14,1]);
 assert(normalNavigation.isMenu(),'Normal Play settings menu is visible');
 globalThis.onMidiMessageInternal([176,14,1]);
@@ -180,6 +191,25 @@ assert.equal(appState.currentView,VIEW_KNOBS,'physical jog click must not open t
 assert(!normalNavigation.isMenu(),'physical jog click enters the category');
 assert.equal(normalNavigation.state().category,selectedGroup);
 assert.equal(normal.pageIndex,normalNavigation.state().indices[0]);
+// Move hardware sequence from Follow Root, via Timing & Root and Operation Settings.
+const turnLeft=()=>globalThis.onMidiMessageInternal([176,14,127]);
+const turnRight=()=>globalThis.onMidiMessageInternal([176,14,1]);
+const pressJog=()=>{globalThis.onMidiMessageInternal([176,MoveMainButton,127]);globalThis.onMidiMessageInternal([176,MoveMainButton,0]);};
+assert.equal(selectedGroup,'Harmony & Timing');
+turnLeft();assert(normalNavigation.isMenu());assert.equal(normalNavigation.state().choice,1);
+turnLeft();assert.equal(normalNavigation.state().choice,0);
+assert.equal(normalCore.length,4);
+for(const index of [...normalCore].reverse()){
+ turnLeft();assert(!normalNavigation.isMenu());assert.equal(normal.pageIndex,index);
+}
+for(let step=0;step<normalCoreCount;step++)turnRight();
+turnRight();pressJog();
+const timingPages=normalNavigation.state().indices;
+for(let step=1;step<timingPages.length;step++)turnRight();
+assert.equal(normal.pageIndex,timingPages.at(-1));
+turnRight();assert(normalNavigation.isMenu());assert.equal(normalNavigation.state().choice,1);
+turnRight();assert.equal(normalNavigation.state().choice,2);
+turnLeft();pressJog();
 globalThis.onMidiMessageInternal([176,51,127]);globalThis.onMidiMessageInternal([176,51,0]);
 assert(normalNavigation.isMenu(),'Back returns to Settings');
 assert.equal(normalNavigation.state().groups[normalNavigation.state().choice],selectedGroup);

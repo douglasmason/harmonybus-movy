@@ -2,7 +2,7 @@
   "version": "0.34.1-hbclean.381",
   "previous_version": "0.34.1-hbclean.380",
   "workflow": "chord-play.yml",
-  "title": "Movy 0.34.1-hbclean.381 — distinct Chord Play groups",
+  "title": "Movy 0.34.1-hbclean.381 — continuous jog navigation and distinct Chord Play groups",
   "notes": "docs/chord-play-group-labels.md",
   "assets": [
     "harmonybus-movy-module.tar.gz",
