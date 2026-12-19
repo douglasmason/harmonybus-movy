@@ -119,7 +119,7 @@ assert.equal((door.match(/import\('\.\.\/vendor\/schwung\/shared\/param_pages\//
 assert(!door.includes("import('/data/UserData/schwung/shared/param_pages/"));
 console.log('Mixed-case settings: all 26 letters in five fonts, labels, values, enum boxes, shared chord/setup panels and packaged library pass');
 
-const display=await import('../dist/esm/app/display.js');
+const display=await import('../dist/esm/app/interface-usage.js');
 const primary=await import('../src/font/primary.mjs');
 primary.selectPrimaryFont('Block');
 assert.equal(primary.primaryLabel('Play ii II vii VII Dm DM [Dm] V/ii'),'PLAY ii II vii VII Dm DM [Dm] V/ii');

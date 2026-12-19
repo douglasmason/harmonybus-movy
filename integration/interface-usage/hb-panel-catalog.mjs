@@ -58,7 +58,7 @@ const logging=await import('../dist/esm/app/interface-usage.js');assert.equal(lo
 settings.knobTouch(1,true);assert.notEqual(logging.usageValue('usage_status'),'Save queued');appState.shiftHeld=true;settings.knobTouch(1,true);assert.equal(logging.usageValue('usage_status'),'Save queued');appState.shiftHeld=false;
 console.log('Panel catalog: Field controls, actor grouping, bounded Core order and actual Usage controls pass');
 
-const display=await import('../dist/esm/app/display.js');
+const display=await import('../dist/esm/app/interface-usage.js');
 settings.goToPage(0);
 assert.equal(settings.keyAt(4),'ui_primary_font');
 assert.equal(display.fontValue(),'Mixed');

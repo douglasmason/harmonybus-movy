@@ -51,4 +51,4 @@ function dispatchMidiMessageInternal(data: number[]): void {""")
 
     path = root / 'build/browser.mjs'
     source = path.read_text()
-    path.write_text(replace_once(source, '    entryPoints: [', "    entryPoints: [\n        resolve(root, 'src/app/display.ts'),\n        resolve(root, 'src/app/interaction-log.ts'),\n        resolve(root, 'src/app/interface-usage.ts'),\n        resolve(root, 'src/renderer/panel-catalog.ts'),"))
+    path.write_text(replace_once(source, '    entryPoints: [', "    entryPoints: [\n        resolve(root, 'src/app/interaction-log.ts'),\n        resolve(root, 'src/app/interface-usage.ts'),\n        resolve(root, 'src/renderer/panel-catalog.ts'),"))

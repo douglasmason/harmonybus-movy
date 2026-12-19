@@ -98,3 +98,5 @@ export const usageParameters=[
     {key:'usage_clear',name:'Clear Usage History',type:'enum',options:['Shift+Touch'],options_as_string:true},
     {key:'usage_status',name:'Usage Status',type:'string',readOnly:true},
 ];
+
+export {initFont,fontValue,changeFont,saveFontWhenIdle} from './display.js';
