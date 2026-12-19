@@ -88,3 +88,43 @@ assert.equal(appState.currentView,VIEW_MAIN_PARAMS,'Session provides shifted ste
 doubleSession();doubleSession();assert.equal(appState.currentView,VIEW_MAIN_PARAMS);
 click(51);assert.equal(buttons.sessionPlayMode(),6);
 console.log('Session modifier: production jog, track, octave, step, release order, overlays, reset and panel return pass');
+
+const jointPanels=await import('../dist/esm/seq/joint-panels.js');
+const grid=await import('../dist/esm/seq/grid.js');
+const settings=await import('../dist/esm/seq/hb-settings.js');
+const {schwungPageFor}=await import('../dist/esm/renderer/schwung-grid.js');
+function chooseMode(mode){
+ tapSession();assert(buttons.inputModeSelectorOpen(),'chooser for '+mode);
+ const distance=mode-buttons.inputModeSelectorChoice();
+ for(let step=0;step<Math.abs(distance);step++)cc(14,distance<0?127:1);
+ click(MoveMainButton);
+ assert.equal(buttons.sessionPlayMode(),mode,'selected mode '+mode);
+}
+function walkGroups(surface,name){
+ surface.goToPage(0);
+ const nav=surface.ctl.hbNavigation;
+ const {indices:core,groups,mode}=nav.state();
+ assert.equal(mode,name);assert(core.length&&groups.length);
+ for(const index of core){assert.equal(surface.pageIndex,index,name+' core');cc(14,1);}
+ for(const [row,group] of groups.entries()){
+  assert(nav.isMenu(),name+' menu '+group);assert.equal(nav.state().choice,row);
+  click(MoveMainButton);assert(!nav.isMenu());assert.equal(nav.state().category,group);
+  cc(14,127);assert(nav.isMenu(),name+' left '+group);assert.equal(nav.state().choice,row);
+  click(MoveMainButton);
+  for(const index of nav.state().indices){assert.equal(surface.pageIndex,index,name+' '+group);cc(14,1);}
+  assert(nav.isMenu(),name+' right '+group);assert.equal(nav.state().choice,row);
+  cc(14,1);
+ }
+ assert.equal(nav.state().choice,groups.length-1);
+ for(let row=groups.length-1;row>=0;row--){assert.equal(nav.state().choice,row);cc(14,127);}
+ for(const index of [...core].reverse()){assert(!nav.isMenu());assert.equal(surface.pageIndex,index,name+' reverse');if(index!==core[0])cc(14,127);}
+ console.log('Move jog',name,core.length,groups.length);
+}
+setup();walkGroups(chord.chordPage(),'Chord Play');
+chooseMode(3);walkGroups(jointPanels.jointPage(),'Joint Play');
+chooseMode(2);walkGroups(schwungPageFor(appState.activeTrack.index,'midi_fx1'),'Motif Play');
+chooseMode(1);walkGroups(schwungPageFor(appState.activeTrack.index,'midi_fx1'),'Normal Play');
+chooseMode(4);if(grid.gridOverview())cc(14,4);
+walkGroups(grid.gridPage(),'Grid Sequencer');
+cc(14,127);assert(grid.gridOverview());
+chooseMode(7);walkGroups(settings.settingsPage(),'HB Settings');
