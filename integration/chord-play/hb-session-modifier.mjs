@@ -127,4 +127,10 @@ chooseMode(1);walkGroups(schwungPageFor(appState.activeTrack.index,'midi_fx1'),'
 chooseMode(4);if(grid.gridOverview())cc(14,4);
 walkGroups(grid.gridPage(),'Grid Sequencer');
 cc(14,127);assert(grid.gridOverview());
+chooseMode(5);
+const field=await import('../dist/esm/seq/field-play.js');
+const terrain=field.fieldPage();terrain.goToPage(0);
+assert(!terrain.ctl.hbNavigation.active(),'Field terrain has no category list');
+for(let index=1;index<terrain.pageCount;index++){cc(14,1);assert.equal(terrain.pageIndex,index);}
+for(let index=terrain.pageCount-2;index>=0;index--){cc(14,127);assert.equal(terrain.pageIndex,index);}
 chooseMode(7);walkGroups(settings.settingsPage(),'HB Settings');
