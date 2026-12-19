@@ -1,8 +1,15 @@
 import {panelSpec, normalizedMode, orderPanelGroups} from './panel-catalog.js';
 import { renderBrowseView } from './browse-view.js';
 import { drawHeader, drawBankBar } from './header.js';
-import { fontPrint } from '../font/index.js';
+import { fontPrint, fontWidth } from '../font/index.js';
 import { appState } from '../app/state.js';
+
+// Keep persisted category names and page order independent of the Move display.
+function groupLabel(name:string):string {
+    if(name==='Harmony & Timing')return 'Timing & Root';
+    if(name==='Harmony & Scales')return 'Key & Scales';
+    return name;
+}
 
 /** Navigation only: the shared controller continues to own parameters and gestures. */
 export function panelNavigation(ctl:any,enabled:()=>boolean,modeName:()=>string){
@@ -50,7 +57,7 @@ export function panelNavigation(ctl:any,enabled:()=>boolean,modeName:()=>string)
         isMenu:()=>available()&&menu,
         click():boolean {if(!available()||modal())return false;if(menu){category=groups()[choice]??'Core';menu=false;const first=indices()[0];if(first!==undefined)jump(first,{remember:false});}else open();appState.dirty=true;return true;},
         back():boolean {if(!available()||modal())return false;if(menu){if(category!=='Core'){menu=false;const target=ctl.pages[coreReturnIndex];jump(target&&group(target)==='Core'?coreReturnIndex:0,{remember:false});category='Core';}else close();}else if(category!=='Core')open();else return false;appState.dirty=true;return true;},
-        renderMenu():boolean {if(!menu||!available()||ctl.pickerOpen)return false;renderBrowseView(groups().map(name=>({name:(name===category?'* ':'  ')+name})),choice,mode()+' > Settings','Left:back Click:enter');return true;},
+        renderMenu():boolean {if(!menu||!available()||ctl.pickerOpen)return false;renderBrowseView(groups().map(name=>({name:(name===category?'* ':'  ')+groupLabel(name)})),choice,mode()+' > Settings','Left:back Click:enter');return true;},
         renderTrail():void {
             if(!available()||menu)return;
             const pages=indices(),position=Math.max(0,pages.indexOf(ctl.pageIndex));
@@ -60,7 +67,10 @@ export function panelNavigation(ctl:any,enabled:()=>boolean,modeName:()=>string)
             fill_rect(0,7,128,2,0);drawBankBar(position,pages.length,false,undefined,true);
             if(modal()||ctl.state.touched>=0)return;
             fill_rect(0,0,128,7,0);drawHeader(ctl.page.level==='root'?mode():ctl.pageLabel(),(position+1)+'/'+pages.length);
-            fill_rect(0,57,128,7,0);fontPrint(1,58,mode()+' > '+category,1);
+            const label=groupLabel(category);
+            const trail=mode()+' > '+label;
+            fill_rect(0,57,128,7,0);
+            fontPrint(1,58,fontWidth(trail)<=126?trail:label,1);
         },
         location:()=>({category,menu,choice}),
         state:()=>({mode:mode(),category,menu,choice,returnIndex,coreReturnIndex,groups:groups(),indices:indices()})
