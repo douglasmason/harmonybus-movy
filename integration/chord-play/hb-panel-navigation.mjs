@@ -55,26 +55,44 @@ globalThis.clear_screen=()=>pixels.fill(0);
 globalThis.fill_rect=(x,y,width,height,color)=>{x=Math.trunc(x);y=Math.trunc(y);width=Math.trunc(width);height=Math.trunc(height);for(let row=Math.max(0,y);row<Math.min(64,y+height);row++)for(let column=Math.max(0,x);column<Math.min(128,x+width);column++)pixels[row*128+column]=color?1:0;};
 try {
  const {renderBrowseView}=await import('../dist/esm/renderer/browse-view.js');
- const trackPage=schwungPageFor(0,'midi_fx1');
- const nav=trackPage.ctl.hbNavigation;
- const labels=new Map([['Harmony & Timing','Timing & Root'],['Harmony & Scales','Key & Scales'],['Chords & Arp','Chords & Arp']]);
- trackPage.goToPage(0);
- trackPage.ctl.state.touched=-1;trackPage.ctl.state.peek=null;trackPage.ctl.state.hintLines=null;
- const coreCount=nav.state().indices.length;
- for(let step=0;step<coreCount;step++)trackPage.changePage(1);
- const groups=nav.state().groups;
- for(const [group,label] of labels){
-  const target=groups.indexOf(group);
-  assert(target>=0,group);
-  const delta=target-nav.state().choice;
-  for(let step=0;step<Math.abs(delta);step++)trackPage.changePage(Math.sign(delta));
-  assert(nav.renderMenu());
-  const actual=pixels.slice(128*10,128*55);
-  renderBrowseView(groups.map(name=>({name:'  '+(labels.get(name)??name)})),target,'Normal Play > Settings','Left:back Click:enter');
-  assert.deepEqual(actual,pixels.slice(128*10,128*55),label+' on Move');
-  assert(fontWidth('* '+label)<=126);
+ const labels=new Map([
+  ['Harmony & Timing','Timing & Root'],['Harmony & Scales','Key & Scales'],['Chords & Arp','Chords & Arp'],
+  ['Conductor Content','Clips & Motifs'],['Conductor Settings','Conductor Setup'],
+  ['Melody Mapping','Map Melody'],['Melody Sound','Melody Sound'],['Melody Operations','Ops for Melody']
+ ]);
+ const checked=new Set();
+ for(const trackPage of [schwungPageFor(0,'midi_fx1'),chordPage()]){
+  const nav=trackPage.ctl.hbNavigation;
+  trackPage.goToPage(0);
+  Object.assign(trackPage.ctl.state,{touched:-1,peek:null,hintLines:null});
+  const coreCount=nav.state().indices.length;
+  for(let step=0;step<coreCount;step++)trackPage.changePage(1);
+  const {groups,mode}=nav.state();
+  for(const [target,group] of groups.entries()){
+   if(target)trackPage.changePage(1);
+   assert(nav.renderMenu());
+   const actual=pixels.slice(128*10,128*55);
+   renderBrowseView(groups.map(name=>({name:'  '+(labels.get(name)??name)})),target,mode+' > Settings','Left:back Click:enter');
+   assert.deepEqual(actual,pixels.slice(128*10,128*55),group+' on Move');
+   checked.add(group);
+  }
+  for(const group of groups.filter(name=>labels.has(name))){
+   const target=groups.indexOf(group);
+   const delta=target-nav.state().choice;
+   for(let step=0;step<Math.abs(delta);step++)trackPage.changePage(Math.sign(delta));
+   trackPage.click();
+   assert.equal(nav.state().category,group);
+   clear_screen();nav.renderTrail();
+   const actual=pixels.slice(128*57);
+   const label=labels.get(group),path=mode+' > '+label;
+   clear_screen();fontPrint(1,58,fontWidth(path)<=126?path:label,1);
+   assert.deepEqual(actual,pixels.slice(128*57),group+' footer');
+   trackPage.back();
+   assert(nav.isMenu());
+  }
+  trackPage.goToPage(0);
  }
- trackPage.goToPage(0);
+ for(const group of labels.keys())assert(checked.has(group),group);
  for(const current of [schwungPageFor(0,'midi_fx1'),chordPage()]){
   current.goToPage(0);current.ctl.state.touched=-1;current.ctl.state.peek=null;
   clear_screen();current.ctl.render({fillRect:fill_rect,print:fontPrint,textWidth:fontWidth},{title:'HarmonyBus',bands:{header:false,bank:false,footer:false}});

@@ -5,10 +5,16 @@ import { fontPrint, fontWidth } from '../font/index.js';
 import { appState } from '../app/state.js';
 
 // Keep persisted category names and page order independent of the Move display.
-function groupLabel(name:string):string {
-    if(name==='Harmony & Timing')return 'Timing & Root';
-    if(name==='Harmony & Scales')return 'Key & Scales';
-    return name;
+const displayNames=new Map<string,string>([
+    ['Harmony & Timing','Timing & Root'],
+    ['Harmony & Scales','Key & Scales'],
+    ['Conductor Content','Clips & Motifs'],
+    ['Conductor Settings','Conductor Setup'],
+    ['Melody Mapping','Map Melody'],
+    ['Melody Operations','Ops for Melody'],
+]);
+export function groupLabel(name:string):string {
+    return displayNames.get(name)??name;
 }
 
 /** Navigation only: the shared controller continues to own parameters and gestures. */

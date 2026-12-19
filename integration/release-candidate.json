@@ -1,9 +1,9 @@
 {
-  "version": "0.34.1-hbclean.380",
-  "previous_version": "0.34.1-hbclean.379",
+  "version": "0.34.1-hbclean.381",
+  "previous_version": "0.34.1-hbclean.380",
   "workflow": "chord-play.yml",
-  "title": "Movy 0.34.1-hbclean.380 — distinct Settings labels on Move",
-  "notes": "docs/move-settings-labels.md",
+  "title": "Movy 0.34.1-hbclean.381 — distinct Chord Play groups",
+  "notes": "docs/chord-play-group-labels.md",
   "assets": [
     "harmonybus-movy-module.tar.gz",
     "SHA256SUMS",
