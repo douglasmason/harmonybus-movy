@@ -1,21 +1,8 @@
-import {panelSpec, normalizedMode, orderPanelGroups} from './panel-catalog.js';
+import {groupLabel, panelSpec, normalizedMode, orderPanelGroups} from './panel-catalog.js';
 import { renderBrowseView } from './browse-view.js';
 import { drawHeader, drawBankBar } from './header.js';
 import { fontPrint, fontWidth } from '../font/index.js';
 import { appState } from '../app/state.js';
-
-// Keep persisted category names and page order independent of the Move display.
-const displayNames=new Map<string,string>([
-    ['Harmony & Timing','Timing & Root'],
-    ['Harmony & Scales','Key & Scales'],
-    ['Conductor Content','Clips & Motifs'],
-    ['Conductor Settings','Conductor Setup'],
-    ['Melody Mapping','Map Melody'],
-    ['Melody Operations','Ops for Melody'],
-]);
-export function groupLabel(name:string):string {
-    return displayNames.get(name)??name;
-}
 
 /** Navigation only: the shared controller continues to own parameters and gestures. */
 export function panelNavigation(ctl:any,enabled:()=>boolean,modeName:()=>string){
