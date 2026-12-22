@@ -66,6 +66,7 @@ globalThis.fill_rect=(x,y,width,height,color)=>{x=Math.trunc(x);y=Math.trunc(y);
 try {
  const {renderBrowseView}=await import('../dist/esm/renderer/browse-view.js');
  const labels=new Map([
+  ['Sound','Voicing & Output'],['Setup','Track Roles'],
   ['Harmony & Timing','Timing & Root'],['Harmony & Scales','Key & Scales'],['Chords & Arp','Chords & Arp'],
   ['Conductor Content','Clips & Motifs'],['Conductor Settings','Conductor Setup'],
   ['Melody Mapping','Map Melody'],['Melody Sound','Melody Sound'],['Melody Operations','Ops for Melody']

@@ -120,6 +120,27 @@ function walkGroups(surface,name){
  for(const index of [...core].reverse()){assert(!nav.isMenu());assert.equal(surface.pageIndex,index,name+' reverse');if(index!==core[0])cc(14,127);}
  console.log('Move jog',name,core.length,groups.length);
 }
+// A track change while browsing must preserve both the active group and the cursor.
+setup();
+const original=chord.chordPage();
+original.goToPage(0);
+const {indices:core,groups}=original.ctl.hbNavigation.state();
+for(const index of core)cc(14,1);
+for(let step=0;step<groups.indexOf('Comp');step++)cc(14,1);
+click(MoveMainButton);click(51);cc(14,1);
+function assertMelodyHighlighted(){
+ const {menu,category,choice,groups}=chord.chordPage().ctl.hbNavigation.state();
+ assert(menu);assert.equal(category,'Comp');
+ assert.equal(groups[choice],'Melody Mapping','Map Melody stays highlighted until clicked');
+}
+assertMelodyHighlighted();
+cc(50,127);click(42);cc(50,0);
+assert.equal(appState.activeTrack.index,1);
+assertMelodyHighlighted();
+click(MoveMainButton);
+assert.equal(chord.chordPage().ctl.hbNavigation.state().category,'Melody Mapping');
+assert.equal(chord.chordPage().ctl.page.level,'cp_Melody_follower_source');
+
 setup();walkGroups(chord.chordPage(),'Chord Play');
 chooseMode(3);walkGroups(jointPanels.jointPage(),'Joint Play');
 chooseMode(2);walkGroups(schwungPageFor(appState.activeTrack.index,'midi_fx1'),'Motif Play');

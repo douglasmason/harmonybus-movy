@@ -1,54 +1,70 @@
-# Scale Finding: families, piano evidence, and microphone-assisted matching
+# Scale Finding
 
 Scale Finding is the silent Session view after HB Settings. The 4×8 pad
 surface never emits instrument notes or records clip data. Copy commits the
 **tonic AND the scale** together by calling conductor track 1's existing
 HarmonyBus `key_center_tonic`, `key_center_explicit_scale`, and
 `key_center_apply=Apply` operations. It never changes follower input scale.
-X clears only transient preview and listening evidence, not the committed key.
+X clears the preview and listening evidence. The committed key and manual
+note overrides stay in place.
 
 ## Layouts and controllers
 
-- **K5:** switch Family → Piano → Inline, keeping evidence when changing layouts.
-- **Family:** four seven-note families and their modes; K1–K4 change families,
-  K8 changes the reference tonic, K7 arms a one-shot pad-to-key commit.
+Turn **K5** to switch among the three layouts. Latched notes and microphone
+evidence carry over. Turn **K8** to change the reference tonic.
+
+- **Family** shows four seven-note families and their modes. K1–K4 change
+  families. Tap K7 to arm the next supported pad for a one-shot key change.
+  You can also hold K7 and press the pad. Tap K7 again to cancel an unused arm.
   The white tonic *column* persists regardless of focused track and the
   selected pad is play-green. Unmapped native rotations are refused.
-- **Piano:** two pairs of rows laid out like a piano, lower pair for temporary
-  held-note evidence and upper pair for toggled persistent-note evidence.
+- **Piano** uses the lower pair of rows for temporary held notes and the
+  upper pair for notes you can toggle on and off.
   Black-key gaps are inert. Repeated C serves as octave reference.
-- **Inline:** twelve chromatic pitch classes over two rows, repeated in
-  upper/lower live/latch pairs; extra cells are inert.
-- In Piano or Inline, touch **K1** to add the selected track's recent melodic
-  inputs as editable pitch classes. The leftmost top Launchpad button and
-  **Add last phrase** in the browser studio perform the same action. Enter
-  Finder directly after playing, then use Back to return with the original
-  phrase still available for Capture. [Example and history semantics](open-xy-open-field-evaluation.md#try-the-change)
-- **K7 + pitch pad:** designate that pitch as the tonic for piano/inline.
-  K8 turns the tonic directly. White indicates tonic, green indicates selected
-  note evidence. The manual octave repeat does not infer the tonic.
-- **K6:** set the microphone accumulation window, 0.12–16 seconds.
-- **K7 turn:** choose the next/previous matching scale in Piano/Inline.
-- **Sample:** listen/stop pitch-class collection, without recording or saving audio.
-  The Sample LED is bright while listening, dim when the provider is ready,
-  and dark when microphone input is unavailable. Stopping retains the
-  accumulated chroma for review before choosing a key.
-- **Loop:** reserved for possible evidence replay/looping. It does not toggle
-  microphone collection or enter the old bar Loop Edit view in Scale Finding.
-- **Copy:** apply selected **tonic + scale**. A candidate must be compatible
-  with the selected notes; no background detector can change a key on its own.
-- **X:** clear transient note evidence (and candidate selection). Global
-  Capture, Shift, Undo/Redo, Play, Record are not reassigned.
+- **Inline** repeats twelve chromatic pitches on the lower and upper pairs
+  of rows with the same hold and toggle behavior. Extra pads are inert.
+
+In Piano or Inline, hold **K7** and press a pitch pad to make it the tonic,
+or tap K7 first and then press the pad. White indicates tonic and green
+indicates selected notes. Turn **K7** to browse scale candidates. Turning
+preserves the arm state you had before touching the knob.
+
+Touch **K1** in either of these layouts to add the selected track's recent
+melodic inputs as editable pitch classes. The leftmost top Launchpad button
+and **Add last phrase** in the browser studio perform the same action. Enter
+Finder directly after playing, then use Back to return with the original
+phrase still available for Capture. [Example and history semantics](open-xy-open-field-evaluation.md#try-the-change)
+
+## Knob taps and microphone controls
+
+Tap by touching and releasing without turning. K5 and K6 open or close
+their panes on release. A turn edits the control in the current view.
+
+| Control | Tap | Turn on the main screen |
+| --- | --- | --- |
+| K5 | Open or close Note Overrides | Switch layouts |
+| K6 | Open or close Audio Input Diagnostics | Adjust the microphone window from 0.12 to 16 seconds |
+| K7 | Arm or cancel the next pad action | Browse candidates in Piano or Inline |
+
+In **Note Overrides**, turn K1–K6 to set each pitch to Auto, Require or
+Exclude. K5 and K6 edit E and F on page one, B♭ and B on page two.
+Turn K7 to change pages. In **Audio Input Diagnostics**, turns leave
+the settings unchanged.
+
+Tap **Sample** to start or stop listening, or hold it to listen until
+release. Its LED is bright while listening, dim when ready and dark when
+unavailable. Stop before browsing with K7 to freeze the evidence and
+candidate ranking. Press **Copy** to apply the selected tonic and scale.
+**Loop** is reserved. Capture, Shift, Undo/Redo, Play and Record retain
+their usual functions.
 
 ## Candidate matching
 
-The ranker uses the checked-in HarmonyBus scale catalog and restricts to
-native-supported scale names, rather than inventing a mode. With tonic
-declared, it scores coverage of selected pitch classes, penalizes extra notes
-and shows compatible matches ahead of approximate ones. If no candidate is
-compatible, Copy refuses the operation. This remains an aid to listening:
-music may modulate, include chromatic approaches or contain non-diatonic
-chord tones, so a selected scale is a hypothesis rather than a certainty.
+The ranker uses scales supported by the HarmonyBus engine. It favors scales
+that cover the selected pitches and penalizes extra notes. Manual selections
+and overrides determine compatibility. Microphone evidence affects ranking.
+Compatible matches appear first, and Copy refuses an incompatible choice.
+Modulations, chromatic approaches and borrowed chords can all affect the result.
 
 ## Microphone acquisition and privacy
 
@@ -75,17 +91,16 @@ disconnect. The production sequencer refuses microphone chroma when it is
 not listening or Scale Finding is inactive. The Sample LED also indicates
 unavailability when no microphone provider exists.
 
-**On-device limitation:** Schwung's published JavaScript UI API currently
-does not expose a verified, nonblocking microphone audio buffer to Movy's
-UI. The physical Move runs manual Family/Piano/Inline Scale Finding, but
-its microphone listening action remains unavailable until a dedicated
-native audio-input bridge is provided and real-device underrun tests pass.
-No unverified system sampler polling or realtime DSP hook is installed.
+**On Move**, listening requires host audio input and the native analysis
+worker. Tap K6 to [check input levels and analysis status](move-mic-diagnostics.md).
+The [native input path](move-mic-realtime-safety.md) reports measurements
+through the existing status updates. Input levels and audio performance
+still need verification on physical hardware.
 
 ## Verification
 
 `hb-scale-finding.mjs` validates the silent pad surface, persistent family
 tonic colors, key application, pitch-class evidence, ranked preview,
-aggregation-window EMA, microphone stop retention, clearing, and mode exit.
-Browser and production integration tests must pass before a release is
-published. Device microphone streaming remains explicitly out of scope.
+aggregation-window EMA, microphone stop retention, clearing and mode exit.
+It also replays touch, turn and release messages through the Move input
+dispatcher for K5–K7, including editing the override pages.
