@@ -1,5 +1,5 @@
 /** Stable panel identities and deliberate navigation policy, independent of labels. */
-export const PANEL_LAYOUT_VERSION = 3;
+export const PANEL_LAYOUT_VERSION = 5;
 export type PanelSpec = {id:string; group:string; order:number; owner:string; known:boolean};
 const shared:Record<string,string> = {};
 function register(group:string,levels:string[]):void {for(const level of levels)shared[level]=group;}
@@ -50,6 +50,8 @@ export function panelSpec(modeName:string,page:any):PanelSpec{
     else if(mode==='Grid Sequencer') {group=['root','grid_rows','field_mapping'].includes(level)?'Core':shared[base];order=['root','grid_rows','field_mapping'].indexOf(level);}
     else if(order>=0)group='Core';
     else if(group==='Core')group='Operation Settings';
+    // Change the grouped jog order only. Shared page indices and knob slots stay stable.
+    if(mode==='Normal Play'&&level==='sequence_inputs')order=1001;
     const actor=/^cp_(Conductor|Comp|Melody|Sound)_/.exec(base)?.[1]??(/^joint_/.test(base)?(['Root','Bass','Comp','Melody'].find(actor=>group===actor)??'Shared'):'Track');
     // Same-level overflow from the shared planner is distinguished by its controls.
     const keys=(page?.keys??[]).filter((key:string)=>!key.startsWith('cp_blank_')).map((key:string)=>key.replace(/^cp_track_\d+_/, 'cp_owner_')).join(',');
@@ -61,6 +63,8 @@ export function orderPanelGroups(groups:string[]):string[]{return groups.sort((a
 
 // Keep persisted category names and page order independent of the Move display.
 const displayNames=new Map<string,string>([
+    ['Sound','Voicing & Output'],
+    ['Setup','Track Roles'],
     ['Harmony & Timing','Timing & Root'],
     ['Harmony & Scales','Key & Scales'],
     ['Conductor Content','Clips & Motifs'],
@@ -68,6 +72,36 @@ const displayNames=new Map<string,string>([
     ['Melody Mapping','Map Melody'],
     ['Melody Operations','Ops for Melody'],
 ]);
-export function groupLabel(name:string):string {
+export function groupLabel(name:string,mode?:string):string {
+    // Joint Play has a separate Root part. This row opens the conductor overview and lookahead.
+    if(mode==='Joint Play'&&name==='Harmony & Timing')return 'Timing & Harmony';
     return displayNames.get(name)??name;
+}
+
+/** Only the narrow Move header needs a short title. The footer already names the actor. */
+export function panelHeading(mode:string, page:any, title:string):string {
+    if (page.level === 'root') return mode;
+    if (page.level === 'sequence_inputs') return 'Sequence Position';
+    if (page.level === 'follower_play') return 'Follower Play';
+    if (page.level === 'follower_source') return 'Follower Mapping';
+    if (mode === 'Grid Sequencer' && page.level === 'field_mapping') return 'Field Lane Mapping';
+    if (mode === 'Chord Play') {
+        if (page.level === 'cp_setup') return 'Track Roles';
+        const group = panelSpec(mode, page).group;
+        if (group === 'Conductor Content') {
+            // Clips & Motifs does not say which track it edits. Retain the owner.
+            return title.replace(/^Conductor /, 'Cond ').replace('Rhythm Pattern Edit', 'Rhythm Edit');
+        }
+        if (group === 'Conductor Settings') return title.replace(/^Conductor /, '');
+        if (group === 'Sound') return title.replace(/^Sound /, '');
+        if (group === 'Comp') return title.replace(/^Comp /, '');
+        if (group === 'Melody Operations') return title.replace(/^Melody /, '');
+    }
+    if (mode !== 'Joint Play') return title;
+    if (/^joint_source_expression_[0-3]$/.test(page.level)
+        && page.keys?.length === 1 && /^joint_preview_[0-3]_expression$/.test(page.keys[0])) {
+        return 'Expression Preview';
+    }
+    // The shared planner emits paths like "MeloT/Melody Source Automation".
+    return title.replace(/^[^/]+\/(Root|Bass|Comp|Melody) /, '').replace(/^SongS\//, '');
 }

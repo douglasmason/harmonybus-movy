@@ -27,6 +27,8 @@ usage.usageAction('usage_export',true);seqState.playing=true;seqState.recording=
 seqState.playing=false;seqState.recording=true;usage.tickInterfaceUsage(now+5000);assert.equal(writes.length,0,'never write during recording');
 seqState.recording=false;usage.tickInterfaceUsage(now+6000);assert(writes.includes(usage.USAGE_REPORT_PATH));
 const report=JSON.parse(files.get(usage.USAGE_REPORT_PATH));assert.equal(report.layout,PANEL_LAYOUT_VERSION);assert(!JSON.stringify(report).includes('velocity'));assert.equal(usage.usageValue('usage_status'),'Report saved');
+assert.match(report.software,/^\d+\.\d+\.\d+-hbclean\.\d+$/);
+if(process.env.SOURCE_VERSION)assert.equal(report.software,process.env.SOURCE_VERSION);
 usage.recordUsageInput([176,14,1],context,{...context,panel:'next'},now+7000);usage.usageAction('usage_export',true);const saved=writes.length;usage.tickInterfaceUsage(now+7100);assert.equal(writes.length,saved,'defer during interaction');usage.tickInterfaceUsage(now+11000);assert(writes.includes(usage.USAGE_PATHS[0])&&writes.includes(usage.USAGE_PATHS[1]),'alternate recovery generations');
 usage.recordUsageInput([144,17,100],context,context,now+12000);usage.usageAction('usage_export',true);const heldWrites=writes.length;usage.tickInterfaceUsage(now+16000);assert.equal(writes.length,heldWrites,'held gestures block saves');usage.recordUsageInput([128,17,0],context,context,now+16500);
 usage.usageAction('usage_clear',true);usage.tickInterfaceUsage(now+20000);for(const path of [...usage.USAGE_PATHS,usage.USAGE_REPORT_PATH])assert.equal(JSON.parse(files.get(path)).history.events.length,0);

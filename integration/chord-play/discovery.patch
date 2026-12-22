@@ -48,13 +48,6 @@ diff --git a/src/renderer/panel-catalog.ts b/src/renderer/panel-catalog.ts
 index de1e90d7..edbd78e2 100644
 --- a/src/renderer/panel-catalog.ts
 +++ b/src/renderer/panel-catalog.ts
-@@ -1,5 +1,5 @@
- /** Stable panel identities and deliberate navigation policy, independent of labels. */
--export const PANEL_LAYOUT_VERSION = 3;
-+export const PANEL_LAYOUT_VERSION = 4;
- export type PanelSpec = {id:string; group:string; order:number; owner:string; known:boolean};
- const shared:Record<string,string> = {};
- function register(group:string,levels:string[]):void {for(const level of levels)shared[level]=group;}
 @@ -26,13 +26,13 @@ const chordCore=['root','cp_bank_0','cp_bank_1','cp_bank_2','cp_scale_controls',
  const playCore=['root','harmony_status','follower_touch','operations_9_16'];
  const motifCore=['root','approach_bank_0','approach_bank_1','harm_play_controls','follower_touch','operations_9_16','pitch_play','secondary','harmony_status'];

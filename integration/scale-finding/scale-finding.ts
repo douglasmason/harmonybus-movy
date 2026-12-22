@@ -98,6 +98,29 @@ export type NoteOverride=-1|0|1;
 let noteOverrides:NoteOverride[]=Array(12).fill(0);
 let overridePanel=false;
 let overridePage=0;
+// Only a touch without a turn can open a pane. K7 must also work while
+// held over a pad, so keep its previous arm until the first turn or pad.
+const finderTouches=new Map<number,'tap'|'turned'>();
+let armedBeforeTouch=false;
+function finderKnobTouch(slot:number,down:boolean):void{
+    if(down){
+        if(finderTouches.has(slot))return;
+        if(slot===6){
+            if(overridePanel||nativeMicDiagnosticsOpen)return;
+            armedBeforeTouch=armed;
+            armed=!armed;lastError='';appState.dirty=true;
+        }
+        finderTouches.set(slot,'tap');
+        return;
+    }
+    const tapped=finderTouches.get(slot)==='tap';
+    finderTouches.delete(slot);
+    if(!tapped||slot===6)return;
+    overridePanel=slot===4&&!overridePanel;
+    nativeMicDiagnosticsOpen=slot===5&&!nativeMicDiagnosticsOpen;
+    finderTouches.clear();
+    armed=false;appState.dirty=true;
+}
 export function scaleNoteOverride(pitchClass:number):NoteOverride{
     return Number.isInteger(pitchClass)&&pitchClass>=0&&pitchClass<12?
         noteOverrides[pitchClass]:0;
@@ -114,6 +137,8 @@ export function resetScaleNoteOverrides():boolean{
 }
 export function setScaleOverridePanel(open:boolean):boolean{
     if(!scaleFindingActive())return false;
+    finderTouches.clear();
+    armed=false;
     overridePanel=!!open;appState.dirty=true;return true;
 }
 const manualRequiredMask=():number=>noteOverrides.reduce<number>(
@@ -156,6 +181,7 @@ export function addRecentPhraseNotes():boolean {
 export function setFinderLayout(layout:FinderLayout):boolean{
     if(!FINDER_LAYOUTS.includes(layout)||!scaleFindingActive())return false;
     if(finderLayout===layout)return true;
+    finderTouches.delete(6);
     finderLayout=layout;livePads.clear();heldNotes=0;armed=false;selectedCandidate=0;
     sentColors.fill(-1);invalidateInputModeLeds();appState.dirty=true;
     return true;
@@ -266,6 +292,7 @@ export function scaleFindingEnabled():boolean{return enabled;}
 export function scaleFindingActive():boolean{return enabled&&!seqState.sessionMode;}
 export function setScaleFindingEnabled(next:boolean):void{
     if(enabled===next)return;
+    finderTouches.clear();
     enabled=next;
     armed=false;livePads.clear();heldNotes=0;overridePanel=false;overridePage=0;
     nativeMicDiagnosticsOpen=false;
@@ -304,6 +331,7 @@ export function clearScaleFindingPreview():boolean {
     if(!scaleFindingActive())return false;
     const changed=selectedPad>=0||armed||lastError!==''||
         latchedNotes!==0||heldNotes!==0||microphoneChroma.some(value=>value>0);
+    finderTouches.clear();
     selectedPad=-1;armed=false;lastError='';clearScaleEvidence();
     appState.dirty=true;
     return changed;
@@ -346,6 +374,7 @@ function applyScaleFindingKey(tonic:number,scale:string,display:string,pad=-1):b
     if(tonicWritten===false||scaleWritten===false||applied===false){
         lastError='Key apply failed';seqToast(lastError);return false;
     }
+    finderTouches.delete(6);
     committedPad=pad;armed=false;lastError='';seqToast(display);appState.dirty=true;
     return true;
 }
@@ -362,6 +391,7 @@ function pianoPad(pad:number,down:boolean):boolean{
     const note=finderPadPitch(pad);
     if(note===null)return true; // Empty black-key positions are inert.
     if(!down){livePads.delete(pad);updateHeldNotes();appState.dirty=true;return true;}
+    finderTouches.delete(6);
     if(armed){
         setFinderTonic(note);armed=false;seqToast('Tonic '+NOTE_NAMES[note]);return true;
     }
@@ -375,6 +405,7 @@ export function selectScaleFindingPad(pad:number):boolean{
     if(finderLayout!=='family')return pianoPad(pad,true);
     const chosen=scalePadSelection(pad);
     if(!chosen)return false;
+    finderTouches.delete(6);
     selectedPad=pad;lastError='';
     if(armed){
         if(!chosen.supported){
@@ -424,7 +455,7 @@ export function paintScaleFinding(force=false):boolean{
 }
 export function paintScaleFindingSteps():boolean{
     if(!scaleFindingActive())return false;
-    // A touch of K5 opens manual overrides; K6 opens input diagnostics.
+    // A tap of K5 opens manual overrides; K6 opens input diagnostics.
     if(overridePanel){
         for(let knob=0;knob<8;knob++){
             const note=overridePage*6+knob;
@@ -436,7 +467,7 @@ export function paintScaleFindingSteps():boolean{
         }
         return true;
     }
-    // K5 touch opens overrides; K6 touch opens diagnostics / turns window.
+    // K5 tap opens overrides; K6 tap opens diagnostics / turns window.
     for(let knob=0;knob<8;knob++){
         const color=finderLayout!=='family'?
             (knob===0&&recentPhraseControlActive()?123:knob===4?SCALE_FINDING_GREEN:knob===5?(nativeMicDiagnosticsOpen?SCALE_FINDING_WHITE:123):knob===6?(armed?SCALE_FINDING_GREEN:123):knob===7?SCALE_FINDING_WHITE:0):
@@ -488,7 +519,7 @@ export function renderScaleFinding():void{
                 noteOverrides[note]===-1?'Exclude':'Auto';
             fontPrint(2,20+knob*6,shorten('K'+(knob+1)+' '+NOTE_NAMES[note]+': '+label),1);
         }
-        fontPrint(2,57,shorten('K7 Page  K5 touch Back'),1);
+        fontPrint(2,57,shorten('K7 Page  K5 tap Back'),1);
         return;
     }
     if(finderLayout!=='family'){
@@ -528,20 +559,15 @@ export function scaleFindingMidi(data:number[]):boolean{
         return true; // No instrument MIDI or clip edits in any layout.
     }
     if((type===144||type===128)&&key<8){
-        if(type===144&&value>0&&key===4){
-            overridePanel=!overridePanel;nativeMicDiagnosticsOpen=false;
-            armed=false;appState.dirty=true;return true;
-        }
-        if(type===144&&value>0&&key===5){
-            nativeMicDiagnosticsOpen=!nativeMicDiagnosticsOpen;
-            overridePanel=false;armed=false;appState.dirty=true;return true;
-        }
-        if(overridePanel||nativeMicDiagnosticsOpen)return true;
+        if(key>=4&&key<=6)finderKnobTouch(key,type===144&&value>0);
         if(type===144&&value>0&&key===0&&recentPhraseControlActive())addRecentPhraseNotes();
-        if(type===144&&value>0&&key===6){armed=!armed;lastError='';appState.dirty=true;}
         return true;
     }
     if(type!==176)return false;
+    if(value&&key>=75&&key<=77&&finderTouches.get(key-71)==='tap'){
+        finderTouches.set(key-71,'turned');
+        if(key===77){armed=armedBeforeTouch;appState.dirty=true;}
+    }
     if(nativeMicDiagnosticsOpen){
         // The diagnostic is observational: no encoder turns edit, record,
         // apply, or reconfigure the Move's microphone routing.

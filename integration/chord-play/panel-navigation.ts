@@ -1,5 +1,5 @@
 import {primaryLabel} from '../font/primary.mjs';
-import {groupLabel, panelSpec, normalizedMode, orderPanelGroups} from './panel-catalog.js';
+import {groupLabel, panelHeading, panelSpec, normalizedMode, orderPanelGroups} from './panel-catalog.js';
 import { renderBrowseView } from './browse-view.js';
 import { drawHeader, drawBankBar } from './header.js';
 import { fontPrint, fontWidth } from '../font/index.js';
@@ -45,7 +45,21 @@ export function panelNavigation(ctl:any,enabled:()=>boolean,modeName:()=>string)
         return selected;
     };
     const navigation={
-        restore(state:any):void {returnIndex=Number.isInteger(state?.returnIndex)?state.returnIndex:ctl.pageIndex;coreReturnIndex=Number.isInteger(state?.coreReturnIndex)?state.coreReturnIndex:0;if(state&&groups().includes(state.category)){category=state.category;menu=!!state.menu;choice=Math.max(0,groups().indexOf(category));}else if(state?.menu){category='Core';menu=true;choice=Math.max(0,Math.min(groups().length-1,state.choice??0));}},
+        restore(state:any):void {
+            returnIndex=Number.isInteger(state?.returnIndex)?state.returnIndex:ctl.pageIndex;
+            coreReturnIndex=Number.isInteger(state?.coreReturnIndex)?state.coreReturnIndex:0;
+            const names=groups();
+            if(state&&names.includes(state.category)){
+                category=state.category;menu=!!state.menu;choice=names.indexOf(category);
+            }else if(state?.menu){
+                category='Core';menu=true;choice=Math.max(0,Math.min(names.length-1,state.choice??0));
+            }
+            // The cursor may have moved away from the active group before a track switch.
+            if(state?.menu){
+                const highlighted=names.indexOf(state.groups?.[state.choice]);
+                if(highlighted>=0)choice=highlighted;
+            }
+        },
         canMove(direction:number):boolean {
             const bound=(index:number,count:number)=>direction<0?index>0:index<count-1;
             if(ctl.state.pickerOpen)return bound(ctl.state.pickerIndex,ctl.state.pickerEntries.length);
@@ -59,7 +73,13 @@ export function panelNavigation(ctl:any,enabled:()=>boolean,modeName:()=>string)
         isMenu:()=>available()&&menu,
         click():boolean {if(!available()||modal())return false;if(menu){category=groups()[choice]??'Core';menu=false;const first=indices()[0];if(first!==undefined)jump(first,{remember:false});}else open();appState.dirty=true;return true;},
         back():boolean {if(!available()||modal())return false;if(menu){if(category!=='Core'){menu=false;const target=ctl.pages[coreReturnIndex];jump(target&&group(target)==='Core'?coreReturnIndex:0,{remember:false});category='Core';}else close();}else if(category!=='Core')open();else return false;appState.dirty=true;return true;},
-        renderMenu():boolean {if(!menu||!available()||ctl.pickerOpen)return false;renderBrowseView(groups().map(name=>({name:(name===category?'* ':'  ')+primaryLabel(groupLabel(name))})),choice,primaryLabel(mode()+' > Settings'),primaryLabel('Left:back Click:enter'));return true;},
+        renderMenu():boolean {
+            if(!menu||!available()||ctl.pickerOpen)return false;
+            const currentMode=mode();
+            const rows=groups().map(name=>({name:(name===category?'* ':'  ')+primaryLabel(groupLabel(name,currentMode))}));
+            renderBrowseView(rows,choice,primaryLabel(currentMode+' > Settings'),primaryLabel('Left:back Click:enter'));
+            return true;
+        },
         renderTrail():void {
             if(!available()||menu)return;
             const pages=indices(),position=Math.max(0,pages.indexOf(ctl.pageIndex));
@@ -68,8 +88,8 @@ export function panelNavigation(ctl:any,enabled:()=>boolean,modeName:()=>string)
             // Shared widgets begin at y=9 and have already replaced the outer bar.
             fill_rect(0,7,128,2,0);drawBankBar(position,pages.length,false,undefined,true);
             if(modal()||ctl.state.touched>=0)return;
-            fill_rect(0,0,128,7,0);drawHeader(primaryLabel(ctl.page.level==='root'?mode():ctl.pageLabel()),(position+1)+'/'+pages.length);
-            const label=primaryLabel(groupLabel(category));
+            fill_rect(0,0,128,7,0);drawHeader(primaryLabel(panelHeading(mode(),ctl.page,ctl.pageLabel())),(position+1)+'/'+pages.length);
+            const label=primaryLabel(groupLabel(category,mode()));
             const trail=primaryLabel(mode())+' > '+label;
             fill_rect(0,57,128,7,0);
             fontPrint(1,58,fontWidth(trail)<=126?trail:label,1);

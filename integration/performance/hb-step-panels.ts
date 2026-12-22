@@ -53,6 +53,11 @@ export function hbStepHierarchy(hierarchy: any, mode: number): any {
         }
     }
     if (!levels?.root) return hierarchy;
+    // Keep full parameter names for touch and give the two dials unambiguous labels.
+    for (const parameter of levels.sequence_inputs?.params ?? []) {
+        if (parameter.key === 'sequence_input_1') parameter.short_name = 'In 1';
+        if (parameter.key === 'sequence_input_2') parameter.short_name = 'In 2';
+    }
     for (const [key, level] of Object.entries<any>(levels)) {
         const visible = key === 'approach_pressure' ? mode === 0 || mode === 2 : hiddenPanels.has(key) ? false : harmonyPlay.has(key) ? mode === 2 : operations.has(key) ? mode === 1 : motifs.has(key) ? mode === 2 : commonPanels.has(key) || mode === 0 || (mode === 1 ? performSetup : harmonySetup).has(key);
         if (!visible) level.visible_if = { movyStepVisible: false };

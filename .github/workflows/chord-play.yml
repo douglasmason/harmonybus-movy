@@ -56,6 +56,8 @@ jobs:
           npm ci
           npm run typecheck
           npm run build:browser
+          node --test ../tests/navigation-review/review.test.mjs
+          node ../tests/navigation-review/run.mjs . ../navigation-review
           node browser-test/hb-chord-strings.mjs
           node browser-test/hb-euclidean-generator.mjs
           node browser-test/logic.mjs
@@ -73,6 +75,13 @@ jobs:
           node ../tests/expression_input.mjs .
           node ../tests/scale_cardinality_ui.mjs .
           if test -f ../tests/field_routes_ui.mjs; then node ../tests/field_routes_ui.mjs .; fi
+      - name: Save Move navigation findings and offline task test
+        if: always() && steps.plan.outputs.mode == 'full' && hashFiles('navigation-review/review.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: move-navigation-review
+          path: navigation-review/
+          retention-days: 14
       - name: Native sequencer, DSP and full production chain
         if: steps.plan.outputs.mode == 'full'
         run: |

@@ -13,6 +13,10 @@ const {keyboardState}=await import('../dist/esm/keyboard/state.js');
 const {selectTrack}=await import('../dist/esm/track/focus.js');
 const {portFor}=await import('../dist/esm/track/registry.js');
 const {seqHandleMidi}=await import('../dist/esm/seq/router.js');
+function tapKnob(number){
+    assert(seqHandleMidi([144,number-1,127],false));
+    assert(seqHandleMidi([128,number-1,0],false));
+}
 const {padsPlayNotes}=await import('../dist/esm/seq/router-pads.js');
 const {ledFrameReset}=await import('../dist/esm/seq/led-cache.js');
 const buttons=await import('../dist/esm/seq/router-buttons.js');
@@ -98,6 +102,8 @@ assert.equal(scale.scaleFindingSnapshot().committedPad,fifthPad);
 assert.equal(scale.scaleFindingSnapshot().armed,false);
 const selectedWrites=writes.length;
 seqHandleMidi([128,68+fifthPad,0]);
+seqHandleMidi([128,6,0]);
+assert.equal(scale.scaleFindingSnapshot().armed,false,'K7 release after a pad cannot rearm');
 assert.equal(writes.length,selectedWrites,'release cannot retrigger key commit');
 for(const columnOffset of [-7,-1,0,1,7]){
     keyboardState.columnOffset=columnOffset;
@@ -177,11 +183,12 @@ assert.equal(rawFrame.peakDbfs,-12);
 scale.scaleFindingMicrophoneTick();
 assert.deepEqual(scale.scaleNativeMicDiagnostic(),
     {seq:4,rmsDbfs:-30,peakDbfs:-12,stalled:false});
-assert(scale.scaleFindingMidi([144,5,127]),'K6 touch opens native microphone diagnostics');
+tapKnob(6);
 assert.equal(scale.scaleFindingSnapshot().nativeMicDiagnosticsOpen,true);
 assert(scale.renderScaleFinding()===undefined,'native diagnostics render on stock screen');
 assert(scale.scaleFindingMidi([176,75,1]),'diagnostic pane safely consumes knob turns');
-assert(scale.scaleFindingMidi([144,5,127]),'K6 touch closes diagnostics');
+tapKnob(6);
+assert.equal(scale.scaleFindingSnapshot().nativeMicDiagnosticsOpen,false);
 for(let staleTick=0;staleTick<455;staleTick++)scale.scaleFindingMicrophoneTick();
 assert.equal(scale.scaleNativeMicDiagnostic().stalled,true,
     'missing native analysis frames are shown as stalled instead of silent');
@@ -209,7 +216,7 @@ assert(scale.scaleFindingCandidates().find(candidate=>candidate.name==='Major').
 scale.clearScaleEvidence();
 assert.equal(scale.scaleNoteOverride(4),1,'X clears evidence, never intentional settings');
 assert(scale.scaleFindingCanApply(),'manual-only scale constraints can be applied');
-assert(scale.scaleFindingMidi([144,4,127]),'K5 touch opens Scale Finder note settings');
+tapKnob(5);
 assert(scale.scaleFindingSnapshot().overridePanel);
 assert(scale.scaleFindingMidi([176,71,1]),'K1 on page one turns C from Auto to Require');
 assert.equal(scale.scaleNoteOverride(0),1);
@@ -217,7 +224,7 @@ assert(scale.scaleFindingMidi([176,77,1]),'K7 moves to the second note page');
 assert.equal(scale.scaleFindingSnapshot().overridePage,1);
 assert(scale.scaleFindingMidi([176,71,127]),'K1 on page two excludes F#');
 assert.equal(scale.scaleNoteOverride(6),-1);
-assert(scale.scaleFindingMidi([144,4,127]),'K5 touch closes the override settings');
+tapKnob(5);
 assert.equal(scale.scaleFindingSnapshot().overridePanel,false);
 assert(scale.resetScaleNoteOverrides());
 assert.deepEqual(scale.scaleFindingSnapshot().noteOverrides,Array(12).fill(0));
@@ -255,3 +262,79 @@ scale.setScaleFindingEnabled(false);
 assert(!scale.scaleFindingActive());
 assert(padsPlayNotes(),'normal note ownership resumes after leaving');
 console.log('Scale Finding: no notes, 4x white tonic, green selection, G Mixolydian shared-key Apply, release, shift, LED packet and mode exit pass');
+
+// The Move and browser encoder both send touch, relative CC, then release.
+// Exercise the app dispatcher so a missing release cannot hide in a CC-only test.
+const {setFlag}=await import('../dist/esm/seq/flags.js');
+setFlag('setcommit',0);
+globalThis.init();
+for(let tick=0;tick<35;tick++)globalThis.tick();
+seqState.sessionMode=false;appState.currentView=VIEW_KNOBS;
+scale.setScaleFindingEnabled(true);
+scale.setFinderLayout('family');
+scale.clearScaleFindingPreview();
+scale.setScaleEvidenceWindowMs(1800);
+const midi=globalThis.onMidiMessageInternal;
+function gesture(number,...turns){
+    midi([144,number-1,127]);
+    for(const delta of turns)midi([176,70+number,delta<0?128+delta:delta]);
+    midi([144,number-1,0]);
+}
+const snapshot=scale.scaleFindingSnapshot;
+const beforeGestures=writes.length;
+gesture(5,1);
+assert.equal(snapshot().layout,'piano','turn K5 to change the layout');
+assert.equal(snapshot().overridePanel,false);
+assert.equal(scale.scaleNoteOverride(4),0,'turning K5 cannot require E');
+gesture(5,-1);
+assert.equal(snapshot().layout,'family');
+gesture(7,1);
+assert(!snapshot().armed,'an incidental K7 turn cannot arm a Family key commit');
+gesture(6,1);
+assert.equal(snapshot().windowMs,2250,'turn K6 to change the mic window');
+assert.equal(snapshot().nativeMicDiagnosticsOpen,false);
+gesture(6,-1);
+assert.equal(snapshot().windowMs,1800);
+gesture(5);
+assert(snapshot().overridePanel);
+gesture(5,1);gesture(6,-1);
+assert.equal(scale.scaleNoteOverride(4),1,'K5 edits E inside overrides');
+assert.equal(scale.scaleNoteOverride(5),-1,'K6 edits F inside overrides');
+assert(snapshot().overridePanel);
+gesture(7,1);
+assert.equal(snapshot().overridePage,1);
+assert.equal(snapshot().armed,false);
+gesture(5,-1);gesture(6,1);
+assert.equal(scale.scaleNoteOverride(10),-1);
+assert.equal(scale.scaleNoteOverride(11),1);
+gesture(5);
+assert(!snapshot().overridePanel);
+scale.resetScaleNoteOverrides();
+gesture(6);
+gesture(6,1);
+assert(snapshot().nativeMicDiagnosticsOpen,'turns inside diagnostics leave the pane open');
+assert.equal(snapshot().windowMs,1800);
+gesture(6);
+assert(!snapshot().nativeMicDiagnosticsOpen);
+gesture(5,1);
+gesture(7,1,1);
+assert.equal(snapshot().candidateIndex,2);
+assert(!snapshot().armed,'scrolling cannot arm a tonic change');
+gesture(7,-1);
+assert.equal(snapshot().candidateIndex,1);
+midi([144,86,100]);midi([128,86,0]); // latched E
+assert.equal(snapshot().latchedNotes,1<<4);
+gesture(7);
+assert(snapshot().armed);
+gesture(7,1);
+assert(snapshot().armed,'scrolling leaves a deliberate arm intact');
+midi([144,88,100]);midi([128,88,0]); // G
+assert.equal(snapshot().referenceTonic,7);
+assert(!snapshot().armed);
+assert.equal(writes.length,beforeGestures,'browsing and selecting a tonic never write a key');
+midi([144,4,127]);
+scale.setScaleFindingEnabled(false);
+scale.setScaleFindingEnabled(true);
+midi([128,4,0]);
+assert(!snapshot().overridePanel,'a stale release after leaving Finder has no action');
+console.log('Scale Finding: routed knob taps, turns, override edits, diagnostics, arming and cancellation pass');

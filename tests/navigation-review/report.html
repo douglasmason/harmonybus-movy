@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>HarmonyBus · Move navigation review</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#10151d;--card:#18202b;--line:#344150;--text:#f3f5f9;--muted:#abb9c9;--accent:#91ead1;--tint:#1c3e39;--warn:#ffca78}
+@media(prefers-color-scheme:light){:root{--bg:#f2f5f7;--card:white;--line:#ccd6dd;--text:#172338;--muted:#506176;--accent:#086450;--tint:#e0f4eb;--warn:#8c4b0c}}
+body{margin:0 auto;padding:24px clamp(15px,4vw,54px);max-width:1190px;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+h1,h2,p{margin:0}h1{font-size:clamp(24px,3vw,35px);line-height:1.17;letter-spacing:-.03em;text-wrap:balance}
+h2{font-size:19px;line-height:1.3}p,small,.muted,footer{color:var(--muted)}small,footer{font-size:13px}
+header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.brand{font-weight:750;font-size:17px;letter-spacing:-.03em}
+.brand svg{vertical-align:middle;margin-right:9px;color:var(--accent)}
+.brand span{font-weight:420;color:var(--muted);margin-left:7px}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);padding:10px 14px;border-radius:9px;min-width:0}
+button,select{cursor:pointer}button:hover:not(:disabled),button.active{background:var(--tint);border-color:var(--accent);color:var(--accent)}
+button:disabled{opacity:.4;cursor:default}button.primary{background:var(--accent);color:var(--bg);font-weight:650}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+nav{margin:22px 0;justify-content:flex-start;gap:22px;border-bottom:1px solid var(--line);flex-wrap:nowrap}
+nav button{font-size:15px;border:0;border-bottom:3px solid transparent;background:none;border-radius:0;padding:10px 0;color:var(--muted)}
+nav button.active,nav button:hover:not(:disabled){background:none;color:var(--accent);border-color:var(--accent)}
+.card{padding:clamp(16px,2.4vw,28px);border:1px solid var(--line);background:var(--card);border-radius:16px;min-width:0}
+.stack{display:grid;gap:18px;align-content:start}
+.split{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(250px,1fr);gap:20px;align-items:start}
+.eyebrow,b.count{font:650 12px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.08em;color:var(--accent)}
+progress{width:100%;height:6px;border:none;accent-color:var(--accent);border-radius:8px;overflow:hidden;background:var(--line)}
+progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress-value{background:var(--accent)}
+.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.choices button{text-align:left;display:flex;align-items:center;justify-content:space-between;gap:3px;background:var(--bg);min-height:49px}
+.choices button span{font-size:19px;color:var(--muted)}
+.dials{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+img{width:100%;max-width:512px;border-radius:5px;display:block;image-rendering:pixelated;aspect-ratio:2}
+.screen{display:grid;gap:11px;max-width:512px;margin:0 auto;width:100%}
+.note{color:var(--warn)}.good{color:var(--accent)}
+textarea{resize:vertical;min-height:76px;width:100%;background:var(--bg)}
+.metrics,.catalog{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px}
+.metrics{grid-template-columns:repeat(3,1fr)}.metrics strong{display:block;font-size:26px;letter-spacing:-.035em}
+.divider{border-top:1px solid var(--line);padding-top:14px}.item{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.item:last-child{border:0}.item b{font-size:15px}
+.catalog .card{padding:15px;gap:10px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}
+th,td{padding:9px 10px 9px 0;vertical-align:top;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:500}
+footer{margin:24px 0 10px;border-top:1px solid var(--line);padding-top:14px}
+@media(max-width:760px){.split{grid-template-columns:1fr}.pair{grid-template-columns:1fr}nav{gap:14px}nav button{font-size:14px}.brand{font-size:16px}.choices button{font-size:14px;padding:9px}header select{font-size:14px}.metrics strong{font-size:21px}}
+@media(max-width:405px){.choices{grid-template-columns:1fr}nav{gap:12px}nav button{font-size:13px}}
+</style>
+<header>
+<div class="brand"><svg width="29" height="28" viewBox="0 0 29 28" fill="currentColor" aria-hidden="true"><rect y="12" width="4" height="8" rx="2"/><rect x="6" y="5" width="4" height="18" rx="2"/><rect x="12" y="1" width="4" height="26" rx="2"/><rect x="18" y="8" width="4" height="14" rx="2"/><rect x="24" y="4" width="4" height="12" rx="2"/></svg>HarmonyBus <span>Move navigation review</span></div>
+<div class="row"><select aria-label="Panel version" id="version"><option value="current">Proposed</option><option value="previous">Previous</option></select>
+<select aria-label="Move font" id="font"><option>Block</option><option>Mixed</option></select></div>
+</header>
+<nav><button data-tab="try">Find a control</button><button data-tab="review">Findings</button><button data-tab="browse">Panel index</button></nav>
+<main id="main" tabindex="-1"></main>
+<footer>Offline review · Move screens use simulated control values. Nothing is sent to a device or uploaded. Export your results before closing this page.</footer>
+<script>
+const builds = /*REVIEW_DATA*/;
+const byId = id => document.getElementById(id);
+const main = byId('main'), version = byId('version'), font = byId('font');
+if (!builds.previous) version.hidden = true;
+const escapeText = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const dataset = () => builds[version.value];
+const sectionName = section => section.id === 'Core' ? 'Main panels' : section.label;
+const sectionsFor = (mode, data = dataset()) => data.modes.find(item => item.mode === mode)?.sections ?? [];
+const image = (page, alt) => '<img alt="' + escapeText(alt) + '" src="data:image/png;base64,' + page.faces[font.value].image + '">';
+const route = task => [task.mode, task.group === 'Core' ? 'Main panels' : task.label, 'Panel ' + (task.page + 1), 'K' + task.knob].join(' › ');
+const display = label => escapeText(font.value === 'Block' ? label.toUpperCase() : label);
+const results = [];
+let tab = 'try', section = null, position = 0, historyLog = [], wrong = '', done = false, notes = '', query = '', filter = '';
+let trialBuild = null, inspectedGroups = null;
+const active = () => dataset().checks[results.length - Number(done)];
+const picked = () => sectionsFor(active().mode)[section];
+function paint() {
+    for (const button of document.querySelectorAll('nav button')) {
+        button.classList.toggle('active', button.dataset.tab === tab);
+        button.setAttribute('aria-pressed', String(button.dataset.tab === tab));
+    }
+    if (tab === 'try' && trialBuild) version.value = trialBuild;
+    version.disabled = tab === 'try' && Boolean(trialBuild);
+    if (tab === 'try') trial();
+    if (tab === 'review') findings();
+    if (tab === 'browse') browse();
+}
+function resetTask() {
+    section = null; position = 0; historyLog = []; wrong = ''; done = false; notes = ''; trialBuild = null;
+}
+function finish(outcome) {
+    const task = active();
+    const first = historyLog.find(step => step.group !== undefined);
+    trialBuild = version.value;
+    results.push({prompt:task.prompt, version:version.value, layout:dataset().layout, font:font.value, firstChoice:first?.label ?? null,
+        firstCorrect: first ? first.group === task.group : null, outcome, route:route(task), history:historyLog, notes});
+    done = true;
+    paint();
+}
+function score() {
+    const chosen = results.filter(row => row.firstChoice !== null);
+    const count = chosen.filter(row => row.firstCorrect).length;
+    return '<div class="stack"><div class="eyebrow">Your session</div><div class="metrics">' +
+        [['Found',results.filter(row => row.outcome === 'found').length],['First group',chosen.length ? count + '/' + chosen.length : '–'],['Revealed',results.filter(row => row.outcome === 'shown').length]]
+        .map(([label,value]) => '<div><strong>' + value + '</strong><small>' + label + '</small></div>').join('') +
+        '</div><small>First group shows how often you picked the right group on your first try. Tasks without a group choice are excluded.</small></div>';
+}
+function answer(task) {
+    const page = sectionsFor(task.mode).find(entry => entry.id === task.group).pages[task.page];
+    return '<div class="stack"><h2 class="good">' + (results.at(-1).outcome === 'found' ? 'Found it' : 'Where to find it') +
+        '</h2><b>' + escapeText(route(task)) + '</b><div class="screen">' + image(page, page.title) +
+        '<div>K' + task.knob + ' · ' + escapeText(page.controls[task.knob-1].name) + '</div></div><p>' +
+        task.turns + ' forward jog steps' + (task.clicks ? ' and one click' : '') +
+        ' from the first playing panel.</p><button class="primary" id="next">' +
+        (results.length === dataset().checks.length ? 'See results' : 'Next task →') + '</button></div>';
+}
+function controls() {
+    const selected = picked(), page = selected.pages[position];
+    return '<div class="screen"><div class="row"><b>' + escapeText(sectionName(selected)) + '</b>' +
+        (sectionsFor(active().mode).length > 1 ? '<button id="back">All groups</button>' : '') +
+        '</div>' + image(page, 'Move screen, panel ' + (position + 1)) +
+        '<div class="row"><button id="prev" ' + (!position ? 'disabled' : '') + '>← Prev</button><span>' +
+        (position+1) + ' / ' + selected.pages.length + '</span><button id="forward" ' +
+        (position+1 === selected.pages.length ? 'disabled' : '') + '>Next →</button></div>' +
+        '<small>Choose a knob. The top row is K1–K4 and the bottom row is K5–K8.</small><div class="dials">' +
+        Array.from({length:8}, (_, index) => '<button data-knob="' + (index+1) + '">K' + (index+1) + '</button>').join('') +
+        '</div><div class="note" role="status">' + escapeText(wrong) + '</div></div>';
+}
+function trial() {
+    const task = active(), total = dataset().checks.length;
+    if (!task) {
+        main.innerHTML = '<div class="card stack"><h1>Session results</h1>' + score() + '<div>' +
+            results.map(row => '<div class="item"><b>' + escapeText(row.prompt) + '</b><p>' +
+            escapeText(row.outcome === 'shown' ? 'Revealed' : 'Found') + ' · First choice ' + escapeText(row.firstChoice ?? '—') +
+            ' · ' + escapeText(row.route) + '</p><small>' + escapeText(row.notes) + '</small></div>').join('') +
+            '</div><div class="row"><button id="restart">New session</button><button id="save" class="primary">Export results</button></div></div>';
+        byId('restart').onclick = () => { results.length = 0; resetTask(); paint(); };
+        byId('save').onclick = save;
+        return;
+    }
+    const options = sectionsFor(task.mode);
+    if (options.length === 1) section = 0;
+    const choices = '<p>Where would you look first?</p><div class="choices">' + options.map((group,index) =>
+        '<button data-section="' + index + '">' + display(sectionName(group)) + '<span aria-hidden="true">›</span></button>').join('') + '</div>';
+    main.innerHTML = '<div class="split"><div class="card stack"><div class="row"><span class="eyebrow">' +
+        escapeText(task.mode) + '</span><small>Task ' + (results.length + Number(!done)) + ' of ' + total +
+        '</small></div><progress aria-label="Tasks finished" max="' + total + '" value="' + results.length + '"></progress><h1>' +
+        escapeText(task.prompt) + '</h1>' + (done ? answer(task) : section === null ? choices : controls()) +
+        (done ? '' : '<div><button id="show">Show route</button></div>') +
+        '</div><aside class="card stack">' + score() + '<div class="stack divider"><label for="note">What name or location did you expect?</label>' +
+        '<textarea id="note" placeholder="Optional feedback for this task"></textarea><button id="save" ' + (!results.length ? 'disabled' : '') +
+        '>Export results</button></div><small>Browse the groups and pick the knob you would use. You can try again after a wrong turn. The full list appears at once to test how well each name guides you.</small></aside></div>';
+    byId('note').value = notes;
+    byId('note').oninput = event => { notes = event.target.value; if (done) results.at(-1).notes = notes; };
+    byId('save').onclick = save;
+    if (done) {
+        byId('next').onclick = () => { resetTask(); paint(); window.scrollTo(0,0); };
+        return;
+    }
+    byId('show').onclick = () => finish('shown');
+    for (const button of main.querySelectorAll('[data-section]')) button.onclick = () => {
+        trialBuild = version.value; section = Number(button.dataset.section); position = 0; wrong = '';
+        historyLog.push({group:picked().id, label:sectionName(picked()), font:font.value}); paint();
+    };
+    if (section === null) return;
+    if (byId('back')) byId('back').onclick = () => { section = null; historyLog.push({back:true}); paint(); };
+    for (const [button, delta] of [['prev',-1],['forward',1]]) byId(button).onclick = () => {
+        trialBuild = version.value; position += delta; wrong = ''; historyLog.push({panel:position+1}); paint();
+    };
+    for (const button of main.querySelectorAll('[data-knob]')) button.onclick = () => {
+        trialBuild = version.value;
+        const knob = Number(button.dataset.knob), control = picked().pages[position].controls[knob-1];
+        historyLog.push({panel:position+1, knob, key:control?.key ?? null, font:font.value});
+        if (picked().id === task.group && position === task.page && knob === task.knob && control?.key === task.key) finish('found');
+        else { wrong = 'K' + knob + ' · ' + (control?.name ?? 'Unassigned') + '. Try another knob or panel.'; paint(); }
+    };
+}
+function save() {
+    const link = document.createElement('a');
+    const layouts = new Set(results.map(row => row.layout));
+    const layout = layouts.size === 1 ? results[0].layout : null;
+    link.href = URL.createObjectURL(new Blob([JSON.stringify({layout, results},null,2)],{type:'application/json'}));
+    link.download = 'HarmonyBus_Review_Results.json'; link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+function findings() {
+    const data = dataset(), stats = data.stats;
+    const count = (build, kind, face) => build.issues.filter(item => item.kind === kind && item.face === face).length;
+    const table = Object.entries(builds).filter(([, build]) => build).reverse().map(([id, build]) =>
+        '<tr><td>' + (id === 'current' ? (builds.previous ? 'Proposed' : 'Current') : 'Previous') + '</td>' +
+        ['Mixed','Block'].map(face => '<td>' + count(build,'Shortened title',face) + '</td>').join('') +
+        '<td>' + count(build,'Identical titles',font.value) + '</td></tr>').join('');
+    const sample = builds.previous?.issues.find(issue => issue.kind === 'Identical titles' && issue.face === font.value &&
+        issue.positions.length > 2);
+    const comparison = sample ? '<div class="card stack"><h2>' + escapeText(sample.mode + ' › ' + sample.label) +
+        '</h2><p>Compare the same controls with each title. The group is also visible in the footer.</p>' +
+        sample.positions.map(index => {
+            const previous = sectionsFor(sample.mode, builds.previous).find(group => group.id === sample.group).pages[index];
+            const current = sectionsFor(sample.mode, builds.current).find(group => group.id === sample.group)?.pages
+                .find(page => page.level === previous.level && page.controls[0]?.key === previous.controls[0]?.key);
+            return !current ? '' : '<div class="pair"><div><small>Previous · ' + (index+1) + '</small>' + image(previous,previous.title) +
+                '</div><div><small>Proposed · ' + escapeText(current.title) + '</small>' + image(current,current.title) + '</div></div>';
+        }).join('') + '</div>' : '';
+    const items = data.issues.filter(issue => !issue.face || issue.face === font.value).sort((left,right) => Number(right.error) - Number(left.error));
+    const ordered = [...data.checks].sort((left,right) => right.turns-left.turns);
+    main.innerHTML = '<div class="stack"><h1>Navigation findings</h1><div class="card stack"><div class="metrics">' +
+        [[stats.panels,'panels'],[stats.groups,'groups'],[stats.grouped,'Back paths']].map(([count,label]) =>
+            '<div><strong>' + count + '</strong><small>' + label + '</small></div>').join('') +
+        '</div><p>For each settings panel, the first Back returned to its highlighted group and the second to the last playing panel. The checks use simulated MIDI through the Move dispatcher.</p>' +
+        '<table><thead><tr><th>Build</th><th>Mixed shortened</th><th>Block shortened</th><th>Title clashes · ' + font.value +
+        '</th></tr></thead><tbody>' + table + '</tbody></table><small>Based on ' + stats.headers +
+        ' panel titles. A clash means two or more pages in one group have identical visible titles before the page number. Field Play uses a fixed header.</small></div>' +
+        comparison + '<div class="card stack"><h2>Labels and grouping</h2><p>Check whether a musician can predict the destination. Two knobs may be enough for a focused task. Long groups have more than eight pages.</p><div>' +
+        items.map(item => '<div class="item row"><div><b class="' + (item.error ? 'note' : '') + '">' + escapeText(item.kind) +
+            '</b> · ' + escapeText(item.mode) + '<p>' + escapeText(item.kind === 'Overlapping names' ? item.detail : item.label + ' · ' + item.detail) +
+            '</p></div><button data-inspect="' + data.issues.indexOf(item) + '">Inspect</button></div>').join('') +
+        '</div></div><div class="card stack"><h2>Forward jog distance</h2><p>Counted from the first playing panel of each mode, after Grid overview. This is one consistent route. Shortcuts and remembered positions can be faster.</p><div>' +
+        ordered.map(task => '<div class="item row"><div><b>' + escapeText(task.prompt) + '</b><p>' + escapeText(route(task)) +
+            '</p></div><span class="eyebrow">' + task.turns + ' steps' + (task.clicks ? ' + click' : '') + '</span></div>').join('') + '</div></div></div>';
+    for (const button of main.querySelectorAll('[data-inspect]')) button.onclick = () => {
+        const item = data.issues[Number(button.dataset.inspect)];
+        filter = item.mode; query = '';
+        inspectedGroups = new Set([item.group, ...item.related]);
+        tab = 'browse'; paint(); window.scrollTo(0,0);
+    };
+}
+function browse() {
+    main.innerHTML = '<div class="stack"><div class="row"><h1>Panel index</h1><small id="count"></small></div>' +
+        '<div class="row"><input type="search" aria-label="Search panels" id="query" placeholder="Search titles, groups or controls" style="flex:1;min-width:215px">' +
+        '<select id="mode" aria-label="Mode"><option value="">All modes</option>' + dataset().modes.map(item =>
+            '<option>' + escapeText(item.mode) + '</option>').join('') + '</select></div><div class="catalog" id="catalog"></div></div>';
+    byId('query').value = query; byId('mode').value = filter;
+    byId('query').oninput = event => { inspectedGroups = null; query = event.target.value; search(); };
+    byId('mode').onchange = event => { inspectedGroups = null; filter = event.target.value; search(); };
+    search();
+}
+function search() {
+    const cards = [];
+    for (const {mode,sections} of dataset().modes) {
+        if (filter && filter !== mode) continue;
+        for (const group of sections) for (const [index,page] of group.pages.entries()) {
+            if (inspectedGroups && !inspectedGroups.has(group.id)) continue;
+            const labels = page.controls.map((control,slot) => control && 'K' + (slot+1) + ' ' + control.name).filter(Boolean);
+            const keywords = [mode, sectionName(group), page.title, ...labels, ...page.controls.map(control => control?.key)].join(' ').toLowerCase();
+            if (!query.toLowerCase().trim().split(/\s+/).every(term => keywords.includes(term))) continue;
+            cards.push('<article class="card stack"><div class="eyebrow">' + escapeText(mode) + '</div><small>' +
+                escapeText(sectionName(group)) + ' · ' + (index+1) + ' / ' + group.pages.length + '</small><h2>' +
+                escapeText(page.title) + '</h2>' + image(page, page.title) + '<small>' + escapeText(labels.join(' · ')) + '</small></article>');
+        }
+    }
+    const names = dataset().modes.find(item => item.mode === filter)?.sections
+        .filter(group => inspectedGroups?.has(group.id)).map(sectionName) ?? [];
+    byId('count').textContent = [...names, cards.length + (cards.length === 1 ? ' panel' : ' panels')].join(' · ');
+    byId('catalog').innerHTML = cards.join('') || '<p>No matches. Try a shorter search or choose All modes.</p>';
+}
+for (const button of document.querySelectorAll('nav button')) button.onclick = () => { tab = button.dataset.tab; paint(); };
+version.onchange = () => { if (!done && !historyLog.length) section = null; paint(); };
+font.onchange = paint;
+paint();
+</script>
+</html>

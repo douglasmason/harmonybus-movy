@@ -1,4 +1,6 @@
 """Wire bounded, local interaction observation into existing UI lifecycle seams."""
+import json
+import os
 from pathlib import Path
 from patch_responsive_persistence import replace_once
 
@@ -6,8 +8,11 @@ from patch_responsive_persistence import replace_once
 def patch_interface_usage(root: Path) -> None:
     """Instrument user dispatch, never the DSP or parameter polling path."""
     assets: Path = Path(__file__).resolve().parents[1] / 'integration/interface-usage'
-    for filename in ('interaction-log.ts', 'interface-usage.ts'):
-        (root / 'src/app' / filename).write_text((assets / filename).read_text())
+    version: str = os.environ.get('SOURCE_VERSION') or json.loads(
+        (assets.parent / 'release-candidate.json').read_text())['version']
+    (root / 'src/app/interaction-log.ts').write_bytes((assets / 'interaction-log.ts').read_bytes())
+    (root / 'src/app/interface-usage.ts').write_text(replace_once(
+        (assets / 'interface-usage.ts').read_text(), "'__MOVY_SOURCE_VERSION__'", json.dumps(version)))
     for filename in ('hb-interface-usage.mjs', 'hb-panel-catalog.mjs'):
         (root / 'browser-test' / filename).write_text((assets / filename).read_text())
     path: Path = root / 'src/renderer/schwung-page.ts'

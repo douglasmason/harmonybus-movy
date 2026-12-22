@@ -16,3 +16,7 @@ HarmonyBus focused checks cover core harmony, input ownership, latches, connecto
 and the canvas widget. Movy focused checks prepare the pinned integration and
 exercise its browser/UI and real Schwung controls. Use a full sweep for wider
 note/timing/transport changes; every installable version requires that sweep.
+
+## Move navigation review
+
+The comprehensive browser check generates a [navigation review](docs/navigation-review.md) with task routes, both display fonts, panel captures and a blind first-choice exercise. Download the `move-navigation-review` artifact to try it locally.

@@ -19,7 +19,7 @@ for(const [mode,surface] of Object.entries(pages)){
  groups.delete('Core');
  const firstWords=new Set();
  for(const group of groups){
-  const label=groupLabel(group);
+  const label=groupLabel(group,mode);
   const first=label.trim().split(/\s+/)[0].toLowerCase();
   assert(first && !firstWords.has(first),mode+' repeats a Settings prefix: '+label);
   firstWords.add(first);
@@ -29,8 +29,17 @@ for(const [mode,surface] of Object.entries(pages)){
  console.log('CATALOG',mode,JSON.stringify(Object.fromEntries([...new Set(surface.ctl.pages.map(page=>panelSpec(mode,page).group))].map(group=>[group,surface.ctl.pages.filter(page=>panelSpec(mode,page).group===group).length]))));
 }
 const normal=pages['Normal Play'];normal.goToPage(0);
+assert.equal(groupLabel('Harmony & Timing','Joint Play'),'Timing & Harmony');
+assert.equal(groupLabel('Harmony & Timing','Normal Play'),'Timing & Root');
 const sequenceInputs=normal.ctl.pages.findIndex(page=>page.level==='sequence_inputs');assert(sequenceInputs>=0,'position inputs must be reachable for native and Remote UI LFO assignment');
-normal.goToPage(sequenceInputs);assert.equal(normal.keyAt(0),'sequence_input_1');assert.equal(normal.keyAt(1),'sequence_input_2');normal.goToPage(0);
+normal.goToPage(sequenceInputs);
+assert.equal(normal.keyAt(0),'sequence_input_1');assert.equal(normal.keyAt(1),'sequence_input_2');
+assert.equal(normal.ctl.page.shortNames.sequence_input_1,'In 1');
+assert.equal(normal.ctl.page.shortNames.sequence_input_2,'In 2');
+const mapping=normal.ctl.hbNavigation.state().indices;
+assert.deepEqual(mapping.map(index=>normal.ctl.pages[index].level),
+ ['follower_play','follower_play_tools','sequence_inputs'],'open with Follower Play and keep the two position inputs together at the end');
+normal.goToPage(0);
 for(let role=0;role<4;role++)assert(pages['Joint Play'].ctl.pages.some(page=>page.level==='joint_source_position_'+role),'actor position selectors must survive shared page curation');
 const pressure=normal.ctl.pages.findIndex(page=>page.level==='approach_pressure');assert(pressure>=0);
 normal.goToPage(pressure);assert.equal(normal.keyAt(0),'approach_pressure_row');assert.equal(normal.keyAt(2),'approach_pressure_mode');
