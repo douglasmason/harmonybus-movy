@@ -1,9 +1,9 @@
 {
-  "version": "0.34.1-hbclean.384",
-  "previous_version": "0.34.1-hbclean.383",
+  "version": "0.34.1-hbclean.385",
+  "previous_version": "0.34.1-hbclean.384",
   "workflow": "chord-play.yml",
-  "title": "Movy 0.34.1-hbclean.384 — Stable scale choices and Settings shortcuts",
-  "notes": "docs/live-scale-and-settings.md",
+  "title": "Movy 0.34.1-hbclean.385 — Launchpad releases and Scale Finder efficiency",
+  "notes": "docs/launchpad-release-and-finder.md",
   "assets": [
     "harmonybus-movy-module.tar.gz",
     "SHA256SUMS",

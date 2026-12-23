@@ -26,6 +26,13 @@ def patch_launchpad(root: Path) -> None:
     source = "import { unloadLaunchpad } from '../surfaces/launchpad.js';\n" + path.read_text()
     source = replace_once(source, "export function onUnload(): void {", "export function onUnload(): void {\n    unloadLaunchpad();")
     path.write_text(source)
+    # The loader also handles same-ID restores. A provisional Set gaining a
+    # real name takes the rename path and keeps the current notes playing.
+    path = root / "src/seq/set-session.ts"
+    source = "import { resetLaunchpadForSet } from '../surfaces/launchpad.js';\n" + path.read_text()
+    source = replace_once(source, "    phase = 'loading';",
+                          "    resetLaunchpadForSet();\n    phase = 'loading';")
+    path.write_text(source)
     path = root / "src/seq/flags-def.ts"
     source = path.read_text()
     flag: str = """    { key: 'hblaunchpad', name: 'Launchpad', min: 0, max: 3, def: 0,

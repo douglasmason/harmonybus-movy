@@ -71,6 +71,12 @@ export function toggleGridFollow():boolean {
 }
 export function gridEnabled():boolean{return enabled;}
 export function gridActive():boolean{return enabled&&!seqState.sessionMode;}
+/** Disconnecting one controller cancels its pending edits without toggling a cell. */
+export function releaseGridSource(source:string):void {
+    if(!held.size)return;
+    for(const key of held.keys())if(key.startsWith(source+':'))held.delete(key);
+    if(![...held.values()].some(owner=>owner.expression>=0))finishGridPressure();
+}
 export function setGridEnabled(value:boolean):void {
     if(enabled===value)return;
     finishGridPressure();clearNoteFocus();resetKnobLedCache();gridEraseHeld=false;

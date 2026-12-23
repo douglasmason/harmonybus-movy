@@ -1,6 +1,13 @@
+/** A dedicated external input surface follows Movy's selected track and layout. */
+import { modeButtonColor, modeActionDescriptors } from '../seq/mode-buttons.js';
+import { WHITE_DIM, WHITE_BRIGHT, C_WHITE, C_LIGHTGREY, C_GREEN, C_REC_RED } from '../seq/colors.js';
 import { claimSurface, claimChannel } from './claims.js';
 import { surfaceInput } from './input.js';
-/** A dedicated external input surface follows Movy's selected track and layout. */
+import { gridActive, gridEnabled, gridColors, gridPad, gridPressure, gridNavigate,
+    gridEraseActive, gridSurfaceControl, releaseGridSource } from '../seq/grid.js';
+import { fieldActive, fieldColors, fieldPad, fieldPressure, fieldXYAvailable, fieldXYActive,
+    fieldEraseActive, toggleFieldXY, clearFieldOutput, releaseFieldSource } from '../seq/field-play.js';
+import { cloudSurfaceActive, cloudColors, cloudPad, cloudPadPressure, releaseCloud } from '../seq/cloud-surface.js';
 import { appState } from '../app/state.js';
 import { keyboardState, baseNoteFor } from '../keyboard/state.js';
 import { buildPadMap, isPianoLayout } from '../keyboard/layouts.js';
@@ -15,7 +22,7 @@ import { chainInstance } from '../track/ref.js';
 import { portFor } from '../track/registry.js';
 import { flagValue } from '../seq/flags.js';
 import { seqCmd, seqCmdFlush, engineReady } from '../seq/engine.js';
-import { currentSetUuid, sessionReady } from '../seq/set-session.js';
+import { sessionReady } from '../seq/set-session.js';
 import { seqState } from '../seq/state.js';
 import { addRecentPhraseNotes, recentPhraseControlActive } from '../seq/scale-finding.js';
 import { motifAction, motifEditorFor } from '../renderer/hb-motif.js';
@@ -43,10 +50,25 @@ function queueInput(status: number, note: number, value: number, owner: Owner, s
 let frameReady = false, sampleBank = 0;
 const pendingViews: (HarmonySnapshot | null)[] = [null, null];
 const banks: Bank[] = [0, 1].map(() => ({ cells: [], view: null, payload: '' }));
-let model: LaunchpadModel | 0 = 0, configured = false, track = -1, setUuid = '';
+let model: LaunchpadModel | 0 = 0, configured = false, track = -1;
 let sampledAt = -Infinity, ledAt = -Infinity, layoutSignature = '', scan = 0;
 let recoverAt = Infinity, ledReadyAt = -Infinity;
-let ledCache: number[] = new Array(73).fill(-1);
+// 64 pads + 8 top operation keys + dedicated latch + 7 right-side actions.
+const ledCache: number[] = new Array(80).fill(-1);
+// Bottom to top: Session, Back, Sample, Mute, Loop, X, Copy.
+const sideToMoveCc = [50, 51, 118, 88, 58, 119, 60] as const;
+const sideHeld = new Set<number>();
+// Set by the canonical MIDI router after it initializes. No eager import of
+// midi/router from the surface: that would evaluate MovePads before bootstrap.
+let forwardModeAction: ((data: number[]) => void) | null = null;
+export function setLaunchpadActionForwarder(dispatch: (data: number[]) => void): void { forwardModeAction = dispatch; }
+function routeModeAction(cc: number, value: number): void { forwardModeAction?.([176, cc, value]); }
+const rightCc = (slot: number): number => 19 + slot * 10;
+function releaseRightActions(): void {
+    for (const slot of sideHeld) routeModeAction(sideToMoveCc[slot], 0);
+    sideHeld.clear();
+}
+
 let initialization: number[][] = [];
 let previewFrozen = false;
 export type LaunchpadIsolation = 'off' | 'route' | 'preview' | 'led';
@@ -98,12 +120,31 @@ function release(index: number): void {
 
 /** Cancel owned input first; report whether the shared transport drained. */
 export function releaseLaunchpad(): boolean {
+    releaseCloud('launchpad');
+    releaseFieldSource('launchpad');
+    releaseGridSource('launchpad');
     surfaceInput.release(0);
     for (const index of [...held.keys()]) release(index);
     for (const releaseControl of controls.values()) releaseControl?.(true);
-    controls.clear(); modifier = false;
+    controls.clear(); releaseRightActions(); modifier = false;
     if (engineReady()) seqCmdFlush();
     return flushLaunchpadInput();
+}
+
+function resetLaunchpadLayout(): void {
+    visited.clear();
+    track = -1; layoutSignature = ''; sampledAt = -Infinity;
+    frameReady = false; sampleBank = 0; pendingViews.fill(null);
+    controlLights = [];
+    banks.forEach(bank => { bank.cells = []; bank.view = null; bank.payload = ''; });
+}
+
+/** Discard pending onsets before the engine takes the next Set. The USB
+ * profile stays connected, but even an identical keyboard needs fresh banks. */
+export function resetLaunchpadForSet(): void {
+    if (!configured) return;
+    releaseLaunchpad();
+    resetLaunchpadLayout();
 }
 
 /** Undo only the channel claim owned here; other channel remaps are untouched. */
@@ -111,18 +152,15 @@ export function unloadLaunchpad(): boolean {
     setLaunchpadPreviewFrozen(false);
     const inputReady = releaseLaunchpad();
     for (const ownerTrack of visited) portFor(ownerTrack).setParam('midi_fx1:surface_enabled', '0');
-    visited.clear();
+    resetLaunchpadLayout();
     if (configured) {
         claimChannel(0, 0, -1);
         claimSurface(0, false);
         if (profile.prefix.length && (!isolation || isolation === 'led')) send(sysexPackets([...profile.prefix, 14, 0, 247]));
         else if (model === 1) send([11, 176, 0, 0]);
     }
-    frameReady = false; sampleBank = 0; pendingViews.fill(null);
-    model = 0; configured = false; track = -1; setUuid = '';
-    initialization = []; layoutSignature = ''; sampledAt = ledAt = ledReadyAt = -Infinity;
-
-    banks.forEach(bank => { bank.cells = []; bank.view = null; bank.payload = ''; });
+    model = 0; configured = false;
+    initialization = []; ledAt = ledReadyAt = -Infinity;
     return inputReady;
 }
 
@@ -147,8 +185,6 @@ function configure(next: LaunchpadModel): boolean {
 function sample(now: number): void {
     if (!configured || !sessionReady() || !engineReady()) return;
     const selected = appState.activeTrack.index;
-    const uuid = currentSetUuid();
-    if (uuid !== setUuid) { releaseLaunchpad(); visited.clear(); setUuid = uuid; track = -1; }
     const signature = currentLayoutSignature();
     if (signature !== layoutSignature) {
         // A frozen display can retain instance-wide approach capability while
@@ -244,6 +280,13 @@ function colors(): number[] {
     });
 }
 
+/** New gestures and the LEDs underneath them must use the same layout. */
+function padSurface(): 'cloud' | 'field' | 'grid' | 'keyboard' {
+    if (cloudSurfaceActive()) return 'cloud';
+    if (fieldActive()) return 'field';
+    return gridActive() ? 'grid' : 'keyboard';
+}
+
 /** One RGB SysEx per visual frame; legacy hardware retains its message limit.
  * Failed queue writes keep the entire frame pending for a bounded retry. */
 export function tickLaunchpad(now = Date.now()): void {
@@ -270,7 +313,9 @@ export function tickLaunchpad(now = Date.now()): void {
         }
         return;
     }
-    sample(now);
+    const surface = padSurface();
+    if (surface === 'keyboard') sample(now);
+    else frameReady = true;
     if (isolation === 'preview') return;
     if (previewFrozen) return;
     // Original Launchpad accepts at most 400 MIDI messages/sec; leave headroom.
@@ -279,24 +324,40 @@ export function tickLaunchpad(now = Date.now()): void {
     ledAt = now;
     if (!frameReady) return;
     // Pulses stay at their on endpoint: no repeated animation traffic on USB.
-    const desired = withSteadyHarmonyLights(() => withHarmonyPadFrame(colors));
+    const desired = surface === 'cloud' ? cloudColors(8) :
+        surface === 'field' ? fieldColors('launchpad', 8, 8) :
+        surface === 'grid' ? gridColors('launchpad', 8, 8) :
+        withSteadyHarmonyLights(() => withHarmonyPadFrame(colors));
     const track = appState.activeTrack.index;
     const motifKeys = motifEditorFor(track) ? schwungPageFor(track, 'midi_fx1').ctl?.page?.keys : null;
     for (let slot = 0; slot < 8; slot++) {
         const light = controlLights[slot] ?? { base: 0, color: 0, animation: 0 };
         const phraseControl = slot === 0 && recentPhraseControlActive() || motifKeys?.[slot] === 'motif_recent';
-        const color = phraseControl ? 123 : light.animation ? light.color : light.base;
+        const color = slot === 6 && fieldXYAvailable() ? (fieldXYActive() ? 119 : 32) :
+            phraseControl ? 123 : light.animation ? light.color : light.base;
         desired.push(model === 1 ? legacyColor(color, false, false, false, false) : color);
     }
     desired.push(modifier ? (model === 1 ? 63 : 120) : (model === 1 ? 12 : 0));
+    if (model !== 1) {
+        // One read-only descriptor snapshot per LED frame. No native polls.
+        const actions = modeActionDescriptors();
+        for (const [slot, cc] of sideToMoveCc.entries()) {
+            const action = actions.find(item => item.cc === cc);
+            const state = modeButtonColor(cc, WHITE_DIM);
+            const erasing = cc === 119 && (fieldEraseActive() || gridEraseActive());
+            desired.push(state === 0 || (action && !action.available) ? 0 : erasing ? C_REC_RED :
+                sideHeld.has(slot) ? C_WHITE : action?.active ? C_GREEN : state === WHITE_BRIGHT ? C_WHITE : C_LIGHTGREY);
+        }
+    }
     const changed: number[] = desired[72] !== ledCache[72] ? [72] : [];
-    for (let checked = 0; checked < 73 && changed.length < (model === 1 ? 2 : 73); checked++) {
-        const index = scan++ % 73;
+    const ledCount = desired.length;
+    for (let checked = 0; checked < ledCount && changed.length < (model === 1 ? 2 : ledCount); checked++) {
+        const index = scan++ % ledCount;
         if (desired[index] !== ledCache[index] && !changed.includes(index)) changed.push(index);
     }
     if (!changed.length) return;
     const address = (index: number): number => index < 64 ? launchpadNote(model as LaunchpadModel, index) :
-        index < 72 ? profile.topCc + index - 64 : profile.modifier;
+        index < 72 ? profile.topCc + index - 64 : index === 72 ? profile.modifier : rightCc(index - 73);
     const packets = model === 1 ? changed.flatMap(index => [index >= 64 && index < 72 ? 11 : 9,
         index >= 64 && index < 72 ? 176 : 144, address(index), desired[index]]) :
         sysexPackets([...profile.prefix, 3, ...changed.flatMap(index => [3, address(index),
@@ -310,6 +371,12 @@ export function tickLaunchpad(now = Date.now()): void {
     }
 }
 
+function finishPlayingPad(index: number, note: number, owner: Owner): void {
+    if (owner.engine) queueInput(128, note, 0, owner);
+    release(index);
+    if (!owner.engine && engineReady()) seqCmdFlush();
+}
+
 /** Releases retain the press owner across track, page and performance-mode changes. */
 export function onMidiMessageExternal(data: number[]): void {
     if (isolation) return; // Isolate generated workload from physical external input.
@@ -320,10 +387,43 @@ export function onMidiMessageExternal(data: number[]): void {
     const top = type === 176 ? note - profile.topCc : -1;
     const isModifier = note === profile.modifier && (model === 1 ? type === 144 || type === 128 : type === 176);
     if (isModifier) { modifier = type !== 128 && value > 0; return; }
+    // On X and Mini MK3 the seven buttons below the modifier are contextual.
+    if (model !== 1 && type === 176 && note >= 19 && note <= 79 && note % 10 === 9) {
+        const slot = (note - 19) / 10;
+        if (value > 0) {
+            if (sideHeld.has(slot)) return;
+            sideHeld.add(slot);
+        } else if (!sideHeld.delete(slot)) return;
+        routeModeAction(sideToMoveCc[slot], value);
+        sampledAt = -Infinity;
+        return;
+    }
     if (top >= 0 && top < 8) {
+        // A top button can span a page or mode change. Its original press
+        // consumes both duplicate CCs and its matching release.
+        if (controls.has(top)) {
+            if (!value) {
+                const finish = controls.get(top);
+                controls.delete(top);
+                if (finish) { flushLaunchpadInput(); finish(); }
+                sampledAt = -Infinity;
+            }
+            return;
+        }
+        if (!value || !sessionReady() || !engineReady()) return;
+        if (gridActive()) {
+            controls.set(top, null);
+            if (top < 4) gridNavigate('launchpad', top === 2 ? -1 : top === 3 ? 1 : 0, top === 0 ? 1 : top === 1 ? -1 : 0, 8, 8);
+            else gridSurfaceControl('launchpad', top);
+            return;
+        }
+        if (modifier && top === 6 && fieldXYAvailable()) {
+            controls.set(top, null); toggleFieldXY(); return;
+        }
+        if (modifier && top === 7 && fieldActive()) {
+            controls.set(top, null); clearFieldOutput(); return;
+        }
         const ready = flushLaunchpadInput();
-        if (!value) { controls.get(top)?.(); controls.delete(top); sampledAt = -Infinity; return; }
-        if (controls.has(top) || !sessionReady() || !engineReady() || globalThis.overtakeParked === true) return;
         if (top === 0 && !modifier && recentPhraseControlActive()) {
             controls.set(top, null);
             if (ready) addRecentPhraseNotes();
@@ -342,22 +442,41 @@ export function onMidiMessageExternal(data: number[]): void {
         else controls.set(top, beginSurfaceControl(page, top));
         sampledAt = -Infinity; return;
     }
-    if (index < 0) return;
-    if (type === 128 || (type === 144 && value === 0)) {
-        const owner = held.get(index);
-        if (owner?.engine) queueInput(128, note, 0, owner);
-        release(index); if (!owner?.engine && engineReady()) seqCmdFlush(); return;
-    }
-    if (type === 160) {
-        const owner = held.get(index);
-        if (owner?.engine) { queueInput(160, note, value, owner); return; }
-        if (owner) {
-            portFor(owner.track).sendMidi(160, owner.pitch, value);
-            seqCmd(`npr ${owner.track} ${owner.pitch} ${value}`); seqCmdFlush();
+    if (index < 0 || (type !== 128 && type !== 144 && type !== 160)) return;
+    const down = type === 144 && value > 0;
+    const previous = held.get(index);
+    // A live note outranks the current pad layout until its finger lifts.
+    // Zero pressure is a valid pressure report, not a release.
+    if (previous && !down) {
+        if (type !== 160) finishPlayingPad(index, note, previous);
+        else if (previous.engine) queueInput(160, note, value, previous);
+        else {
+            portFor(previous.track).sendMidi(160, previous.pitch, value);
+            seqCmd(`npr ${previous.track} ${previous.pitch} ${value}`); seqCmdFlush();
         }
         return;
     }
-    if (type !== 144 || !sessionReady() || !engineReady() || globalThis.overtakeParked === true) return;
+    // Clips can suspend Grid without disabling it. Retire pending edits
+    // before the same physical buttons go back to being keyboard notes.
+    if (gridEnabled() && !gridActive()) releaseGridSource('launchpad');
+    const surface = padSurface();
+    if (surface !== 'keyboard') {
+        // A repeated onset after a missed up must not leave a sounding
+        // note underneath a new Grid edit or Cloud/Field gesture.
+        if (previous) finishPlayingPad(index, note, previous);
+        if (surface === 'cloud') {
+            if (type === 160) cloudPadPressure('launchpad', index, value);
+            else cloudPad('launchpad', index, down, 8, value);
+        } else if (surface === 'field') {
+            if (type === 160) fieldPressure('launchpad', index, value);
+            else fieldPad('launchpad', index, down, 8, 8, modifier || fieldEraseActive());
+        } else {
+            if (type === 160) gridPressure('launchpad', index, value);
+            else gridPad('launchpad', index, down, value, 8, 8, modifier);
+        }
+        return;
+    }
+    if (!down || !sessionReady() || !engineReady()) return;
     // Steady-state input must not wait on display reads. Only a layout/track
     // change needs to establish geometry before the first note.
     if(currentLayoutSignature()!==layoutSignature)sample(Date.now());
@@ -366,11 +485,15 @@ export function onMidiMessageExternal(data: number[]): void {
     // so input need not wait for both display banks to complete.
     const inputView = pendingViews[index >> 5] ?? bank.view ?? pendingViews[1 - (index >> 5)];
     if (!cell || (cell.pitch < 0 && (cell.target < 0 || !inputView?.pianoApproach))) return;
-    release(index); // rapid repeats are distinct onsets, even if a release was lost
+    const engine = chainInstance(track) >= 0 && typeof host_module_set_param_blocking === 'function';
+    // Native repeats close the old address in the processor. A switch to
+    // direct MIDI bypasses it, so queue the old native note-off explicitly.
+    if (previous?.engine && !engine) finishPlayingPad(index, note, previous);
+    else release(index);
     const pitch = cell.target >= 0 ? pianoApproachIdentity(cell.target, cell.row) : cell.pitch;
     const port = portFor(track), velocity = seqState.fullVelocity ? 127 : value;
     const alias = [...held.values()].some(owner => owner.track === track && owner.pitch === pitch);
-    const owner = { track, pitch, engine: chainInstance(track) >= 0 && typeof host_module_set_param_blocking === 'function' };
+    const owner = { track, pitch, engine };
     held.set(index, owner);
     if (owner.engine) queueInput(144, note, velocity, owner, cell.target >= 0 ? cell.target - pitch : 0,
         cell.target >= 0 ? cell.row ? cell.row - 1 : 3 : -1);
