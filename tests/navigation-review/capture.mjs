@@ -11,7 +11,7 @@ export async function capture(root) {
     // ordinary jog edges, modifier, Grid overview, and font control before us.
     await load('browser-test/hb-session-modifier.mjs');
     const {PNG} = createRequire(resolve(root, 'package.json'))('pngjs');
-    const {groupLabel, panelSpec, panelHeading, PANEL_LAYOUT_VERSION} = await built('renderer/panel-catalog');
+    const {groupLabel, jumpLevels, panelSpec, panelHeading, PANEL_LAYOUT_VERSION} = await built('renderer/panel-catalog');
     const {renderBrowseView} = await built('renderer/browse-view');
     const {appState, VIEW_BROWSE} = await built('app/state');
     const {changeFont} = await built('app/interface-usage');
@@ -151,6 +151,8 @@ export async function capture(root) {
     }
 
     function checkMenu(surface, groups, row, mode) {
+        const group = groups[row];
+        const jumps = jumpLevels?.(mode, group);
         for (const face of ['Mixed', 'Block']) {
             changeFont(face);
             selectPrimaryFont(face);
@@ -158,9 +160,29 @@ export async function capture(root) {
             assert.ok(fontWidth('* ' + label) <= 126, mode + ' / ' + label + ' overflows in ' + face);
             surface.render(mode);
             const frame = Buffer.from(pixels);
+            const hint = primaryLabel(jumps ? 'Click:enter Shift+click:jump' : 'Left:back Click:enter');
+            assert.ok(fontWidth(hint) <= 126, mode + ' / ' + label + ' footer overflows in ' + face);
             renderBrowseView(groups.map(group => ({name: '  ' + primaryLabel(groupLabel(group, mode))})),
-                row, primaryLabel(mode + ' > Settings'), primaryLabel('Left:back Click:enter'));
+                row, primaryLabel(mode + ' > Settings'), hint);
             assert.ok(frame.equals(pixels), mode + ' / ' + label + ' menu mismatch in ' + face);
+            if (jumps) {
+                send(MoveShift, 127);
+                press(MoveMainButton);
+                send(MoveShift, 0);
+                turn(jumps.length - 1);
+                surface.render(mode);
+                const jumpFrame = Buffer.from(pixels);
+                const rows = jumps.map(level => {
+                    const page = surface.ctl.pages.find(page => page.level === level);
+                    const name = primaryLabel(panelHeading(mode, page, page.name));
+                    assert.ok(fontWidth(name) <= 126, name + ' overflows in ' + face);
+                    return {name};
+                });
+                assert.ok(rows.length <= 6, 'All jump rows fit on one Move display');
+                renderBrowseView(rows, rows.length - 1, label + primaryLabel(' > Jump to'), primaryLabel('Back:cancel Click:go'));
+                assert.ok(jumpFrame.equals(pixels), mode + ' / ' + label + ' shortcuts mismatch in ' + face);
+                press(51);
+            }
         }
         changeFont('Mixed');
     }

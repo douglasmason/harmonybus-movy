@@ -100,6 +100,46 @@ function chooseMode(mode){
  click(MoveMainButton);
  assert.equal(buttons.sessionPlayMode(),mode,'selected mode '+mode);
 }
+function shiftedClick(modifier){
+ now+=450;
+ cc(modifier,127);click(MoveMainButton);cc(modifier,0);
+ assert(!buttons.inputModeSelectorOpen()&&!appState.shiftHeld);
+}
+function checkJumpRow(surface,mode,group,row){
+ const ctl=surface.ctl,nav=ctl.hbNavigation;
+ const actor=['Root','Bass','Comp','Melody'].indexOf(group);
+ const levels=mode==='Joint Play'&&actor>=0
+  ? ['source_operations','source_automation','source_position','source_heads','sources','rhythm'].map(name=>'joint_'+name+'_'+actor)
+  : mode==='Chord Play'&&group==='Comp'
+   ? ['rhythm_generate','motif_global','motion_operation','motion_timing','motion_conditions','operation_details'].map(name=>'cp_Comp_'+name)
+   : null;
+ if(!levels)return;
+ const before=nav.state(),origin=surface.pageIndex;
+ shiftedClick(MoveShift);
+ assert(ctl.pickerOpen);assert.equal(ctl.pickerIndex,0);
+ assert.deepEqual(ctl.pickerEntries.map(entry=>ctl.pages[entry.index].level),levels);
+ cc(14,127);assert(!nav.canMove(-1));
+ for(const level of levels)cc(14,1);
+ assert.equal(ctl.pickerIndex,levels.length-1);assert(!nav.canMove(1));
+ appState.dirty=false;
+ click(51);
+ assert(appState.dirty,'cancel repaints the Settings list');
+ assert(!ctl.pickerOpen);assert.deepEqual(nav.state(),before,'cancel retains group and highlighted row');
+ assert.equal(surface.pageIndex,origin);
+ for(const [position,level] of levels.entries()){
+  shiftedClick(position%2?MoveShift:50);
+  assert(ctl.pickerOpen);assert.equal(ctl.pickerIndex,0);
+  for(let step=0;step<position;step++)cc(14,1);
+  click(MoveMainButton);assert(!ctl.pickerOpen&&!nav.isMenu());
+  assert.equal(nav.state().category,group);
+  assert.equal(ctl.page.level,level,mode+' '+group+' jump');
+  assert(nav.state().indices.indexOf(surface.pageIndex)>position,'fewer turns than ordinary entry');
+  click(51);assert(nav.isMenu());assert.equal(nav.state().choice,row);
+ }
+ click(51);assert(!nav.isMenu());assert.equal(nav.state().category,'Core');
+ assert.equal(surface.pageIndex,before.coreReturnIndex,'Back restores the original playing panel');
+ for(let step=0;step<=row;step++)cc(14,1);
+}
 function walkGroups(surface,name){
  surface.goToPage(0);
  const nav=surface.ctl.hbNavigation;
@@ -108,6 +148,7 @@ function walkGroups(surface,name){
  for(const index of core){assert.equal(surface.pageIndex,index,name+' core');cc(14,1);}
  for(const [row,group] of groups.entries()){
   assert(nav.isMenu(),name+' menu '+group);assert.equal(nav.state().choice,row);
+  checkJumpRow(surface,name,group,row);
   click(MoveMainButton);assert(!nav.isMenu());assert.equal(nav.state().category,group);
   cc(14,127);assert(nav.isMenu(),name+' left '+group);assert.equal(nav.state().choice,row);
   click(MoveMainButton);
@@ -140,6 +181,26 @@ assertMelodyHighlighted();
 click(MoveMainButton);
 assert.equal(chord.chordPage().ctl.hbNavigation.state().category,'Melody Mapping');
 assert.equal(chord.chordPage().ctl.page.level,'cp_Melody_follower_source');
+// Global Sections still opens on the short row and on ordinary panels.
+click(51);
+const melody=chord.chordPage();
+shiftedClick(MoveShift);
+assert(melody.ctl.pickerEntries.length>6&&melody.ctl.pickerOpen);
+click(51);cc(14,127);
+shiftedClick(50);cc(14,1);
+assert(melody.ctl.pickerOpen);assert.equal(melody.ctl.pickerEntries.length,6);
+for(const trackButton of [40,42]){
+ cc(50,127);click(trackButton);cc(50,0);
+ assert.equal(appState.activeTrack.index,43-trackButton);
+ const current=chord.chordPage(),state=current.ctl.hbNavigation.state();
+ assert(!current.ctl.pickerOpen&&state.menu,'switching owner cancels the shortcut');
+ assert.equal(state.category,'Melody Mapping');
+ assert.equal(state.groups[state.choice],'Comp');
+}
+click(MoveMainButton);assert.equal(chord.chordPage().ctl.page.level,'cp_Comp_chord_forms');
+shiftedClick(50);
+assert(chord.chordPage().ctl.pickerOpen&&chord.chordPage().ctl.pickerEntries.length>6);
+click(51);
 
 setup();walkGroups(chord.chordPage(),'Chord Play');
 chooseMode(3);walkGroups(jointPanels.jointPage(),'Joint Play');

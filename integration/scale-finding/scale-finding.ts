@@ -7,7 +7,7 @@ import { appState } from '../app/state.js';
 import { seqState } from './state.js';
 import { watchedTrack } from './watch.js';
 import { keyboardState } from '../keyboard/state.js';
-import { SCALES, FOLLOWER_SCALE_NAMES } from '../scale-catalog.js';
+import { SCALES, FOLLOWER_SCALE_NAMES, FOLLOWER_KEYBOARD_SCALES } from '../scale-catalog.js';
 import { portFor } from '../track/registry.js';
 import { returnPreviousInputView } from './router-buttons.js';
 import { sendPadLedFrame, cachedSetAnimLED, cachedSetButtonLED, invalidateInputModeLeds } from './led-cache.js';
@@ -26,7 +26,11 @@ type Selection = {pad:number;tonic:number;scale:string;display:string;supported:
 export type FinderLayout='family'|'piano'|'inline';
 export type ScaleCandidate={tonic:number;name:string;scale:string;notes:number[];conflicts:number;missing:number;score:number;compatible:boolean};
 const FINDER_LAYOUTS:FinderLayout[]=['family','piano','inline'];
-const NATIVE_SCALES=new Set<string>(FOLLOWER_SCALE_NAMES);
+type CandidateKey=Pick<ScaleCandidate,'tonic'|'scale'>;
+// Use the generated keyboard-to-engine mapping, including the two
+// diminished scales. Equal pitch sets can have distinct native names.
+const nativeScaleNames=new Map(FOLLOWER_KEYBOARD_SCALES.map((index,position)=>
+    [SCALES[index].name,FOLLOWER_SCALE_NAMES[position]] as const));
 // Ordered by increasing sRGB relative luminance using Schwung's pinned
 // hardware palette: dim yellow -> amber -> orange -> bright red.
 // Never use full yellow (#FADC3B): it is visually brighter than red.
@@ -45,11 +49,6 @@ const sevenNoteScales:ScaleDefinition[] = SCALES.filter(
     (scale:ScaleDefinition)=>scale.degrees.length===7);
 const sameDegrees=(first:readonly number[],second:readonly number[]):boolean =>
     first.length===second.length&&first.every((offset,index)=>offset===second[index]);
-const nativeScaleNames:Readonly<Record<string,string>> = {
-    Minor:'Natural Minor','Mel Min':'Melodic Minor','Harm Min':'Harmonic Minor',
-    'Lydian Aug':'Lydian Augmented','Lydian Dom':'Lydian Dominant',
-    'Locrian #2':'Locrian #2'
-};
 const firstMatch=(degrees:readonly number[]):ScaleDefinition|undefined =>
     sevenNoteScales.find(candidate=>sameDegrees(candidate.degrees,degrees));
 const clampMod=(value:number,period:number):number=>((value%period)+period)%period;
@@ -64,7 +63,9 @@ let lastError='';
 let finderLayout:FinderLayout='family';
 let latchedNotes=0;
 let heldNotes=0;
-let selectedCandidate=0;
+// Null follows the best match. A turn or tap chooses a native scale for
+// the current tonic. Its position can change with every microphone frame.
+let selectedScale:string|null=null;
 let microphoneListening=false;
 let microphoneAvailable=false;
 let evidenceWindowMs=1800;
@@ -129,11 +130,11 @@ export function setScaleNoteOverride(pitchClass:number,value:NoteOverride):boole
     if(!scaleFindingActive()||!Number.isInteger(pitchClass)||pitchClass<0||
        pitchClass>=12||![0,1,-1].includes(value))return false;
     if(noteOverrides[pitchClass]===value)return true;
-    noteOverrides[pitchClass]=value;selectedCandidate=0;appState.dirty=true;return true;
+    noteOverrides[pitchClass]=value;selectedScale=null;appState.dirty=true;return true;
 }
 export function resetScaleNoteOverrides():boolean{
     if(!scaleFindingActive())return false;
-    noteOverrides.fill(0);selectedCandidate=0;appState.dirty=true;return true;
+    noteOverrides.fill(0);selectedScale=null;appState.dirty=true;return true;
 }
 export function setScaleOverridePanel(open:boolean):boolean{
     if(!scaleFindingActive())return false;
@@ -171,7 +172,7 @@ export function addRecentPhraseNotes():boolean {
         seqToast(mask===0 ? 'No melodic input on T'+(track+1) : 'Phrase history unavailable');
         return false;
     }
-    if ((latchedNotes | mask)!==latchedNotes) selectedCandidate=0;
+    if ((latchedNotes | mask)!==latchedNotes) selectedScale=null;
     latchedNotes |= mask;
     lastError='';
     seqToast('Added phrase from T'+(track+1));
@@ -182,13 +183,13 @@ export function setFinderLayout(layout:FinderLayout):boolean{
     if(!FINDER_LAYOUTS.includes(layout)||!scaleFindingActive())return false;
     if(finderLayout===layout)return true;
     finderTouches.delete(6);
-    finderLayout=layout;livePads.clear();heldNotes=0;armed=false;selectedCandidate=0;
+    finderLayout=layout;livePads.clear();heldNotes=0;armed=false;selectedScale=null;
     sentColors.fill(-1);invalidateInputModeLeds();appState.dirty=true;
     return true;
 }
 export function setFinderTonic(tonic:number):boolean{
     if(!scaleFindingActive()||!Number.isInteger(tonic))return false;
-    referenceTonic=clampMod(tonic,12);selectedCandidate=0;appState.dirty=true;return true;
+    referenceTonic=clampMod(tonic,12);selectedScale=null;appState.dirty=true;return true;
 }
 /** Browser/host audio input submits normalized, bounded chroma; no audio
  * sampling is performed in Move's sequencer/audio callback. */
@@ -226,11 +227,11 @@ export function ingestScaleChroma(values:readonly number[],now=Date.now()):boole
         microphoneChroma[index]=Math.max(0,Math.min(1,
             microphoneChroma[index]*(1-weight)+values[index]*weight));
     }
-    selectedCandidate=0;appState.dirty=true;return true;
+    appState.dirty=true;return true;
 }
 export function clearScaleEvidence():void{
     latchedNotes=0;heldNotes=0;livePads.clear();microphoneChroma.fill(0);lastEvidenceAt=0;
-    selectedCandidate=0;appState.dirty=true;
+    selectedScale=null;appState.dirty=true;
 }
 function evidenceWeight(note:number):number{
     if(noteOverrides[note]===-1)return 0;
@@ -242,8 +243,9 @@ function evidenceWeight(note:number):number{
 export function scaleFindingCandidates():ScaleCandidate[]{
     const evidence=Array.from({length:12},(_,note)=>evidenceWeight(note));
     const total=evidence.reduce((sum,value)=>sum+value,0);
-    return SCALES.filter((entry:ScaleDefinition)=>entry.degrees.length>=5&&entry.degrees.length<=8&&
-        NATIVE_SCALES.has(nativeScaleNames[entry.name]??entry.name))
+    const excluded=manualExcludedMask();
+    const manualNotes=(latchedNotes|heldNotes|manualRequiredMask())&~excluded;
+    return SCALES.filter((entry:ScaleDefinition)=>nativeScaleNames.has(entry.name))
         .map((entry:ScaleDefinition)=>{
             const notes=entry.degrees.map(degree=>clampMod(referenceTonic+degree,12));
             const inSet=new Set(notes);
@@ -256,9 +258,6 @@ export function scaleFindingCandidates():ScaleCandidate[]{
             // Manual selections are hard musical constraints. FFT peaks are
             // softer ranking evidence: room noise and harmonics must not make
             // every candidate impossible to apply.
-            const manualNotes=(latchedNotes|heldNotes|manualRequiredMask())&
-                ~manualExcludedMask();
-            const excluded=manualExcludedMask();
             const compatible=Array.from({length:12},(_,note)=>note)
                 .every(note=>(!(manualNotes&(1<<note))||inSet.has(note))&&
                     (!(excluded&(1<<note))||!inSet.has(note)));
@@ -266,25 +265,32 @@ export function scaleFindingCandidates():ScaleCandidate[]{
             const score=Math.round(100*(covered-4*conflicts+tonicEvidence*.04
                 -(total>0?missing*.025:0)))/100;
             return {tonic:referenceTonic,name:entry.name,
-                scale:nativeScaleNames[entry.name]??entry.name,notes,
+                scale:nativeScaleNames.get(entry.name)!,notes,
                 conflicts:Math.round(conflicts*100)/100,missing,score,compatible};
         }).sort((left,right)=>Number(right.compatible)-Number(left.compatible)
             ||right.score-left.score||left.missing-right.missing||left.name.localeCompare(right.name));
 }
-export function selectScaleCandidate(index:number):boolean{
-    const candidates=scaleFindingCandidates();
-    if(!scaleFindingActive()||finderLayout==='family'||!Number.isInteger(index)||
-       index<0||index>=candidates.length)return false;
-    selectedCandidate=index;appState.dirty=true;return true;
+function candidatePosition(candidates:ScaleCandidate[]):number{
+    return selectedScale===null?0:candidates.findIndex(option=>option.scale===selectedScale);
+}
+export function selectScaleCandidate(choice:CandidateKey|null):boolean{
+    if(!scaleFindingActive()||finderLayout==='family')return false;
+    if(choice!==null&&(choice.tonic!==referenceTonic||!FOLLOWER_SCALE_NAMES.includes(choice.scale)))return false;
+    selectedScale=choice?.scale??null;
+    appState.dirty=true;
+    return true;
 }
 export function scaleFindingEvidenceSnapshot(){
+    const candidates=scaleFindingCandidates();
+    const candidateIndex=candidatePosition(candidates);
     return {layout:finderLayout,latchedNotes,heldNotes,tonic:referenceTonic,
         nativeMicDiagnosticsOpen,nativeMicDiagnostic:scaleNativeMicDiagnostic(),
         noteOverrides:[...noteOverrides],manualRequired:manualRequiredMask(),
         manualExcluded:manualExcludedMask(),overridePanel,overridePage,
         listening:microphoneListening,available:microphoneAvailable,
         windowMs:evidenceWindowMs,chroma:[...microphoneChroma],
-        candidateIndex:selectedCandidate,candidates:scaleFindingCandidates()};
+        candidateIndex,candidates,manualCandidate:selectedScale!==null,
+        canApply:canApplyPreview(candidates[candidateIndex])};
 }
 const sentColors:number[]=Array(32).fill(-1);
 
@@ -293,6 +299,7 @@ export function scaleFindingActive():boolean{return enabled&&!seqState.sessionMo
 export function setScaleFindingEnabled(next:boolean):void{
     if(enabled===next)return;
     finderTouches.clear();
+    selectedScale=null;
     enabled=next;
     armed=false;livePads.clear();heldNotes=0;overridePanel=false;overridePage=0;
     nativeMicDiagnosticsOpen=false;
@@ -321,7 +328,7 @@ export function scalePadSelection(pad:number):Selection|null{
     const matched=firstMatch(degrees);
     const tonic=clampMod(referenceTonic+relativeRoot,12);
     return {
-        pad,tonic,scale:matched?nativeScaleNames[matched.name]??matched.name:'',
+        pad,tonic,scale:matched?nativeScaleNames.get(matched.name)??matched.name:'',
         display:NOTE_NAMES[tonic]+' '+(matched?.name??'mode '+String(degree+1)),
         supported:!!matched
     };
@@ -329,36 +336,46 @@ export function scalePadSelection(pad:number):Selection|null{
 /** Drop only the auditioned scale and armed gesture; do not change the parent key. */
 export function clearScaleFindingPreview():boolean {
     if(!scaleFindingActive())return false;
-    const changed=selectedPad>=0||armed||lastError!==''||
-        latchedNotes!==0||heldNotes!==0||microphoneChroma.some(value=>value>0);
+    const changed=scaleFindingCanClear();
     finderTouches.clear();
     selectedPad=-1;armed=false;lastError='';clearScaleEvidence();
     appState.dirty=true;
     return changed;
 }
 /** Ready to materialize the displayed key through the existing HB Apply path. */
-export function scaleFindingCanApply():boolean {
+function canApplyPreview(candidate?:ScaleCandidate):boolean{
     if(!scaleFindingActive())return false;
     if(finderLayout==='family')return !!scalePadSelection(selectedPad)?.supported;
-    const candidate=scaleFindingCandidates()[selectedCandidate];
-    return !!candidate?.compatible&&(latchedNotes!==0||heldNotes!==0||
-        microphoneChroma.some(value=>value>0)||manualRequiredMask()!==0||
-        manualExcludedMask()!==0);
+    return !!candidate?.compatible&&(manualExcludedMask()!==0||
+        microphoneChroma.some((_,note)=>evidenceWeight(note)>0));
+}
+export function scaleFindingCanApply():boolean {
+    if(!scaleFindingActive()||finderLayout==='family')return canApplyPreview();
+    const candidates=scaleFindingCandidates();
+    return canApplyPreview(candidates[candidatePosition(candidates)]);
 }
 export function scaleFindingCanClear():boolean {
-    return scaleFindingActive()&&(selectedPad>=0||armed||lastError!==''||
+    return scaleFindingActive()&&(selectedPad>=0||armed||lastError!==''||selectedScale!==null||
         latchedNotes!==0||heldNotes!==0||microphoneChroma.some(value=>value>0));
 }
 /** Copy applies exactly the preview the user selected; no recorded MIDI. */
-export function commitScaleFindingPreview():boolean {
+export function commitScaleFindingPreview(expected?:CandidateKey|null):boolean {
     if(!scaleFindingActive())return false;
     if(finderLayout!=='family'){
-        const candidate=scaleFindingCandidates()[selectedCandidate];
-        if(!candidate||!candidate.compatible||!scaleFindingCanApply()){
+        const candidates=scaleFindingCandidates();
+        const candidate=candidates[candidatePosition(candidates)];
+        // A page can still be showing the previous frame. Never substitute
+        // another key between a browser tap and its dispatch to the engine.
+        if(expected!==undefined&&(!expected||expected.tonic!==candidate?.tonic||
+            expected.scale!==candidate?.scale)){
+            seqToast('Match changed');return false;
+        }
+        if(!canApplyPreview(candidate)){
             seqToast('No compatible scale');return false;
         }
         return applyScaleFindingKey(candidate.tonic,candidate.scale,candidate.name);
     }
+    if(expected!==undefined&&expected!==null)return false;
     const choice=scalePadSelection(selectedPad);
     if(!choice){seqToast('Choose a scale');return false;}
     if(!choice.supported){seqToast('Scale not supported');return false;}
@@ -395,8 +412,8 @@ function pianoPad(pad:number,down:boolean):boolean{
     if(armed){
         setFinderTonic(note);armed=false;seqToast('Tonic '+NOTE_NAMES[note]);return true;
     }
-    if(pad>=16){latchedNotes^=1<<note;selectedCandidate=0;}
-    else {livePads.add(pad);updateHeldNotes();selectedCandidate=0;}
+    if(pad>=16){latchedNotes^=1<<note;selectedScale=null;}
+    else {livePads.add(pad);updateHeldNotes();}
     appState.dirty=true;
     return true;
 }
@@ -524,8 +541,9 @@ export function renderScaleFinding():void{
     }
     if(finderLayout!=='family'){
         const candidates=scaleFindingCandidates();
-        const selected=candidates[selectedCandidate];
-        fontPrint(2,12,shorten(finderLayout.toUpperCase()+' tonic '+NOTE_NAMES[referenceTonic]),1);
+        const selectedCandidate=candidatePosition(candidates);
+        fontPrint(2,12,shorten(finderLayout.toUpperCase()+' '+NOTE_NAMES[referenceTonic]+
+            (selectedScale===null?'  Auto':'  Chosen')),1);
         const evidence=Array.from({length:12},(_,note)=>evidenceWeight(note)>0?NOTE_NAMES[note]:'')
             .filter(Boolean).join(' ');
         fontPrint(2,22,shorten('Notes: '+(evidence||'none')),1);
@@ -606,8 +624,9 @@ export function scaleFindingMidi(data:number[]):boolean{
     if(key===77&&finderLayout!=='family'){
         const direction=value<64?value:value-128;
         if(direction){
-            const count=scaleFindingCandidates().length;
-            if(count)selectScaleCandidate(clampMod(selectedCandidate+Math.sign(direction),count));
+            const candidates=scaleFindingCandidates();
+            const next=clampMod(candidatePosition(candidates)+Math.sign(direction),candidates.length);
+            if(candidates.length)selectScaleCandidate(candidates[next]);
         }
         return true;
     }

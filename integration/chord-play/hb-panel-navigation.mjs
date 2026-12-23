@@ -22,7 +22,22 @@ assert.equal(reads,0,'category browsing/rendering never loads candidate panels')
 port.getParam=read;port.setParam=write;
 const choice=navigation.state().choice;for(let index=0;index<30;index++)page.changePage(1);assert.equal(navigation.state().choice,navigation.state().groups.length-1,'right stops at last item');
 while(navigation.state().choice>choice)page.changePage(-1);assert(navigation.isMenu(),'left moves within the list');
-while(navigation.state().choice<navigation.state().groups.indexOf('Comp'))page.changePage(1);page.click();assert.equal(navigation.state().category,'Comp');
+while(navigation.state().choice<navigation.state().groups.indexOf('Comp'))page.changePage(1);
+// The jump list is built from existing page names. Even a full browse with
+// incidental knob input must not read or modify a candidate track.
+const owners=[0,1,2,3].map(track=>portFor(track));
+const originals=owners.map(({getParam,getMany,setParam,setMany})=>({getParam,getMany,setParam,setMany}));
+try {
+ for(const owner of owners)for(const key of Object.keys(originals[0]))owner[key]=()=>assert.fail('jump browsing called '+key);
+ page.click(true);assert(page.ctl.pickerOpen);
+ for(const entry of page.ctl.pickerEntries){
+  assert(navigation.renderMenu());
+  page.knobTouch(0,true);page.knobTurn(0,1);page.knobTouch(0,false);
+  page.changePage(1);
+ }
+ page.back();assert(navigation.isMenu()&&!page.ctl.pickerOpen);
+}finally{owners.forEach((owner,index)=>Object.assign(owner,originals[index]));}
+page.click();assert.equal(navigation.state().category,'Comp');
 assert(navigation.canMove(-1),'first group panel advertises the return to its settings list');
 const compChoice=navigation.state().groups.indexOf('Comp');page.changePage(-1);
 assert(navigation.isMenu());assert.equal(navigation.state().choice,compChoice,'left returns to the selected group');

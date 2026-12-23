@@ -53,17 +53,33 @@ the settings unchanged.
 
 Tap **Sample** to start or stop listening, or hold it to listen until
 release. Its LED is bright while listening, dim when ready and dark when
-unavailable. Stop before browsing with K7 to freeze the evidence and
-candidate ranking. Press **Copy** to apply the selected tonic and scale.
+unavailable. Stop listening to freeze the evidence and candidate ranking.
+You can also browse while listening. Press **Copy** to apply the selected
+tonic and scale.
 **Loop** is reserved. Capture, Shift, Undo/Redo, Play and Record retain
 their usual functions.
 
 ## Candidate matching
 
+In Piano and Inline, **Auto** follows the best match. Turn **K7** to choose
+a scale. The display shows **Chosen** and keeps that scale even if another
+match moves ahead of it. Hold a temporary note to check it against your
+choice. A conflict marks the scale with **!** and blocks Copy. Release the
+note to remove the conflict.
+
+**X** clears the evidence and returns to Auto. Changing the tonic or layout,
+editing latched notes or overrides, adding new notes from a phrase, and
+reopening Finder also start a new search. The browser's **Follow best match**
+returns to Auto while keeping the evidence. Tapping a candidate selects it by
+tonic and scale. If the displayed match changed before Apply arrived, select
+the intended scale and press Apply again.
+
 The ranker uses scales supported by the HarmonyBus engine. It favors scales
 that cover the selected pitches and penalizes extra notes. Manual selections
 and overrides determine compatibility. Microphone evidence affects ranking.
-Compatible matches appear first, and Copy refuses an incompatible choice.
+Compatible matches appear first. Copy requires at least one pitch that
+counts toward the ranking or a manual note constraint. The native catalog
+includes both half-whole and whole-half diminished scales.
 Modulations, chromatic approaches and borrowed chords can all affect the result.
 
 ## Microphone acquisition and privacy

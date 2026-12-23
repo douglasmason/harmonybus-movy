@@ -18,8 +18,19 @@ register('Usage',['interface_usage']);
 register('Song Sections',['joint_sections','joint_section_shape','joint_section_sound']);
 register('Recording',['joint_record']);
 register('Harmony & Timing',['joint_overview']);
+// A single Move screen holds six destinations. Keep the regular jog order
+// and use panel identities so each row stays with its actor across tracks.
+const jointJumps=new Map<string,string[]>();
+const compJumps=['rhythm_generate','motif_global','motion_operation','motion_timing','motion_conditions','operation_details']
+    .map(level=>'cp_Comp_'+level);
 for(const [index,actor] of ['Root','Bass','Comp','Melody'].entries()){
     for(const family of ['actor','rhythm','weave','conditions','sources','source_expression','source_gestures','source_operations','source_automation','source_position','source_heads','preview','variation'])shared[`joint_${family}_${index}`]=actor;
+    jointJumps.set(actor,['source_operations','source_automation','source_position','source_heads','sources','rhythm']
+        .map(family=>`joint_${family}_${index}`));
+}
+export function jumpLevels(mode:string,group:string):readonly string[]|undefined {
+    if(mode==='Joint Play')return jointJumps.get(group);
+    if(mode==='Chord Play'&&group==='Comp')return compJumps;
 }
 shared.joint_comp_weave='Comp';
 const chordCore=['root','cp_bank_0','cp_bank_1','cp_bank_2','cp_scale_controls','cp_Conductor_follower_touch','cp_Conductor_operations_9_16','cp_Conductor_motif_play'];

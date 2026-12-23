@@ -24,20 +24,23 @@ const scale=await import('../dist/esm/seq/scale-finding.js');
 const chord=await import('../dist/esm/seq/chord-play.js');
 const metadata=JSON.parse(readFileSync(process.env.HB_MODULE,'utf8'));
 const writes=[];
-for(let track=0;track<16;track++){
-    const port=portFor(track);
-    const values=new Map(metadata.capabilities.chain_params.map(entry=>[
-        entry.key,String(entry.default??entry.options?.[0]??'0')]));
-    port.getParam=key=>{
-        if(key==='midi_fx1_module')return 'harmonybus';
-        const bare=key.split(':').at(-1);
-        if(bare==='chain_params')return JSON.stringify(metadata.capabilities.chain_params);
-        if(bare==='ui_hierarchy')return JSON.stringify(metadata.capabilities.ui_hierarchy);
-        return values.get(bare)??'';
-    };
-    port.getMany=keys=>keys.map(key=>port.getParam(key));
-    port.setParam=(key,value)=>{writes.push([track,key,value]);values.set(key.split(':').at(-1),value);return true;};
+function installTestPorts(){
+    for(let track=0;track<16;track++){
+        const port=portFor(track);
+        const values=new Map(metadata.capabilities.chain_params.map(entry=>[
+            entry.key,String(entry.default??entry.options?.[0]??'0')]));
+        port.getParam=key=>{
+            if(key==='midi_fx1_module')return 'harmonybus';
+            const bare=key.split(':').at(-1);
+            if(bare==='chain_params')return JSON.stringify(metadata.capabilities.chain_params);
+            if(bare==='ui_hierarchy')return JSON.stringify(metadata.capabilities.ui_hierarchy);
+            return values.get(bare)??'';
+        };
+        port.getMany=keys=>keys.map(key=>port.getParam(key));
+        port.setParam=(key,value)=>{writes.push([track,key,value]);values.set(key.split(':').at(-1),value);return true;};
+    }
 }
+installTestPorts();
 selectTrack(3);seqState.sessionMode=false;appState.currentView=VIEW_KNOBS;
 chord.setChordEnabled(false);
 keyboardState.columnOffset=0;
@@ -135,8 +138,11 @@ assert.equal(writes.length,beforeEvidence,'selecting evidence has no key or clip
 const evidence=scale.scaleFindingEvidenceSnapshot();
 assert.equal(evidence.latchedNotes,(1<<0)|(1<<4)|(1<<7));
 assert(scale.scaleFindingCandidates().some(candidate=>candidate.name==='Major'&&candidate.compatible));
-const majorIndex=scale.scaleFindingCandidates().findIndex(candidate=>candidate.name==='Major');
-assert(majorIndex>=0&&scale.selectScaleCandidate(majorIndex));
+const nativeNames=metadata.capabilities.chain_params.find(entry=>entry.key==='key_center_explicit_scale').options;
+assert.deepEqual(evidence.candidates.map(candidate=>candidate.scale).sort(),[...nativeNames].sort(),
+    'every supported engine scale has exactly one selectable identity');
+const major={tonic:0,scale:'Major'};
+assert(scale.selectScaleCandidate(major));
 assert(scale.commitScaleFindingPreview(),'Copy commits selected tonic and scale together');
 assert.deepEqual(writes.slice(-3),[
     [0,'midi_fx1:key_center_tonic','C'],
@@ -269,6 +275,7 @@ const {setFlag}=await import('../dist/esm/seq/flags.js');
 setFlag('setcommit',0);
 globalThis.init();
 for(let tick=0;tick<35;tick++)globalThis.tick();
+installTestPorts(); // init rebuilds the track registry.
 seqState.sessionMode=false;appState.currentView=VIEW_KNOBS;
 scale.setScaleFindingEnabled(true);
 scale.setFinderLayout('family');
@@ -338,3 +345,73 @@ scale.setScaleFindingEnabled(true);
 midi([128,4,0]);
 assert(!snapshot().overridePanel,'a stale release after leaving Finder has no action');
 console.log('Scale Finding: routed knob taps, turns, override edits, diagnostics, arming and cancellation pass');
+
+const currentMatch=()=>{
+    const state=snapshot();
+    return state.candidates[state.candidateIndex].scale;
+};
+const pressCopy=()=>{midi([176,60,127]);midi([176,60,0]);};
+const flatSeven=Array(12).fill(0);flatSeven[10]=1;
+for(const layout of ['piano','inline']){
+    scale.clearScaleFindingPreview();
+    scale.setFinderLayout(layout);
+    scale.setFinderTonic(0);
+    scale.setScaleEvidenceWindowMs(120);
+    scale.setScaleMicrophoneAvailable(true);
+    assert(scale.setScaleMicrophoneListening(true));
+    const start=writes.length;
+    assert(scale.ingestScaleChroma(Array(12).fill(0.01),1000));
+    assert(!snapshot().canApply&&!scale.scaleFindingCanApply(),'below the pitch threshold');
+    pressCopy();
+    assert.equal(writes.length,start,'background noise cannot set the key');
+    for(const pad of layout==='piano'?[16,18,20]:[16,20,23]){
+        midi([144,68+pad,100]);midi([128,68+pad,0]);
+    }
+    const initial=snapshot();
+    const row=initial.candidates.findIndex(candidate=>candidate.scale==='Major');
+    assert(!initial.manualCandidate&&row>0);
+    gesture(7,...Array(row).fill(1));
+    assert.equal(currentMatch(),'Major');
+    assert(scale.ingestScaleChroma(flatSeven,1500));
+    const reranked=snapshot();
+    assert.notEqual(reranked.candidateIndex,row,'B flat changes the ranking');
+    assert.equal(reranked.candidates[0].scale,'Lydian Dominant');
+    assert.equal(currentMatch(),'Major','K7 keeps the chosen scale during live listening');
+    assert(reranked.manualCandidate&&reranked.canApply);
+    assert(!scale.commitScaleFindingPreview(reranked.candidates[0]),'a stale browser Apply is refused');
+    assert(!scale.commitScaleFindingPreview(null),'Family Apply cannot spill into Piano or Inline');
+    assert(!scale.selectScaleCandidate({...major,tonic:7}));
+    assert(!scale.selectScaleCandidate({...major,scale:'unlisted'}));
+    const temporary=layout==='piano'?8:1; // C sharp conflicts with C Major.
+    midi([144,68+temporary,100]);
+    assert.equal(currentMatch(),'Major');
+    assert(!snapshot().canApply);
+    pressCopy();
+    midi([128,68+temporary,0]);
+    assert.equal(currentMatch(),'Major','temporary notes never replace the choice');
+    assert.equal(writes.length,start,'selection, stale messages and conflicts are silent');
+    pressCopy();
+    assert.deepEqual(writes.slice(start),[
+        [0,'midi_fx1:key_center_tonic','C'],
+        [0,'midi_fx1:key_center_explicit_scale','Major'],
+        [0,'midi_fx1:key_center_apply','Apply']
+    ],'one physical Copy applies the selected scale to the conductor');
+    gesture(7,1);
+    assert.equal(currentMatch(),reranked.candidates[reranked.candidateIndex+1].scale,
+        'the next K7 turn starts from the new position');
+    assert(scale.selectScaleCandidate(null));
+    assert.equal(currentMatch(),'Lydian Dominant');
+    assert(!snapshot().manualCandidate);
+    assert(scale.selectScaleCandidate(initial.candidates[row]));
+    assert.equal(currentMatch(),'Major','a delayed browser tap selects the original scale');
+    assert(scale.commitScaleFindingPreview(major));
+    assert.equal(writes.at(-2)[2],'Major');
+    scale.setScaleFindingEnabled(false);
+    scale.setScaleFindingEnabled(true);
+    assert(!snapshot().manualCandidate,'reopening follows the best current match');
+    scale.clearScaleFindingPreview();
+    assert(scale.selectScaleCandidate(major));
+    assert(scale.scaleFindingCanClear()&&scale.clearScaleFindingPreview());
+    assert(!snapshot().manualCandidate&&!snapshot().canApply);
+}
+console.log('Scale Finding: live K7 choice, reranking, browser dispatch, pitch threshold and physical Copy pass');

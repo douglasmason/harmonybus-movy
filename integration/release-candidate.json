@@ -1,9 +1,9 @@
 {
-  "version": "0.34.1-hbclean.383",
-  "previous_version": "0.34.1-hbclean.382",
+  "version": "0.34.1-hbclean.384",
+  "previous_version": "0.34.1-hbclean.383",
   "workflow": "chord-play.yml",
-  "title": "Movy 0.34.1-hbclean.383 — Move navigation and Scale Finder controls",
-  "notes": "docs/move-navigation-and-gestures.md",
+  "title": "Movy 0.34.1-hbclean.384 — Stable scale choices and Settings shortcuts",
+  "notes": "docs/live-scale-and-settings.md",
   "assets": [
     "harmonybus-movy-module.tar.gz",
     "SHA256SUMS",
