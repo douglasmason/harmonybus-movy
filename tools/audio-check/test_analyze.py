@@ -51,8 +51,61 @@ def synthetic_report() -> dict[str, Any]:
     }
 
 
+def live_report() -> dict[str, Any]:
+    """Model a live performance check with two drains and one pending burst."""
+    map_report: dict[str, Any] = synthetic_report()
+    map_report["mode"] = "live"
+    map_capture: dict[str, Any] = map_report["captures"][0]
+    del map_capture["tone"]
+    map_capture["launchpadTiming"] = {
+        "noteOns": 3, "noteOffs": 2, "completedBursts": 2, "cancelledBursts": 1,
+        "incompleteFlushes": 2, "pending": True, "peakWaitMs": 4, "peakDrainMs": 11,
+    }
+    return map_report
+
+
 class ReportTests(unittest.TestCase):
     """Exercise interpretation independently of formatting or device execution."""
+
+    def test_live_bursts_keep_completed_and_partial_evidence_separate(self) -> None:
+        """Omitted tone and absent peaks have different meanings from measured zero."""
+        map_report: dict[str, Any] = live_report()
+        map_field_to_value: dict[str, Any] = map_report["captures"][0]["launchpadTiming"]
+        map_summary: dict[str, Any] = summarize(map_report)
+        self.assertEqual(map_summary["mode"], "live")
+        self.assertEqual(map_summary["captures"][0]["internalTone"], "disabled")
+        self.assertEqual(map_summary["captures"][0]["launchpadTiming"], map_field_to_value)
+        self.assertIn("physical pad-to-sound", render(map_summary))
+        map_field_to_value.update(peakWaitMs=0, peakDrainMs=0)
+        self.assertIn("peakDrainMs = 0", render(summarize(map_report)))
+        map_field_to_value.update(noteOns=0, noteOffs=1, completedBursts=0, cancelledBursts=0,
+                                  peakWaitMs=None, peakDrainMs=None)
+        self.assertIn("peakWaitMs = unavailable", render(summarize(map_report)))
+        map_field_to_value.update(noteOffs=0, incompleteFlushes=0, pending=False)
+        self.assertIn("peakDrainMs = unavailable", render(summarize(map_report)))
+
+    def test_contradictory_live_captures_are_rejected(self) -> None:
+        """A malformed metric or mode cannot silently enter a comparison."""
+        field: str
+        value: Any
+        for field, value in (("pending", 1), ("noteOns", True), ("completedBursts", 0),
+                             ("completedBursts", 4), ("noteOffs", -1), ("incompleteFlushes", 1.5),
+                             ("peakWaitMs", None), ("peakDrainMs", 3), ("peakDrainMs", 2**53)):
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                map_report: dict[str, Any] = live_report()
+                map_report["captures"][0]["launchpadTiming"][field] = value
+                summarize(map_report)
+        map_report = live_report()
+        del map_report["mode"]
+        with self.assertRaises(ValueError):
+            summarize(map_report)
+        map_report = synthetic_report()
+        map_report["mode"] = "live"
+        with self.assertRaises(ValueError):
+            summarize(map_report)
+        del map_report["captures"][0]["tone"]
+        with self.assertRaises(ValueError):
+            summarize(map_report)
 
     def test_shared_queue_is_compared_once_and_conditionally(self) -> None:
         """Sixteen repeated conductor reads must not multiply counter changes."""

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read saved Movy quick audio checks without contacting or changing a device."""
+"""Read saved Movy audio checks without contacting or changing a device."""
 from __future__ import annotations
 
 import argparse
@@ -22,7 +22,6 @@ MAP_AUDIO_INDEX_TO_NAME: dict[int, str] = {
 }
 LIMITATIONS: tuple[str, ...] = (
     "Late callback intervals are timing observations, not audible crackle counts.",
-    "PCM checks the internal test tone, not the host or DAC output.",
     "Queue reads bracket the capture but are sequential and not sample-synchronous.",
     "Queue lateness uses beat time; a stalled beat clock can conceal wall-time delay.",
     "Recovery counts do not identify why a live voice was lost.",
@@ -160,12 +159,37 @@ def summarize_queue(report: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def launchpad_timing(value: Any) -> dict[str, int | bool | None]:
+    """Validate native Launchpad queue bursts and preserve unsampled peaks as null."""
+    if not isinstance(value, dict) or type(value.get("pending")) is not bool:
+        raise ValueError("live checks require launchpadTiming with a pending flag")
+    counts: tuple[str, ...] = ("noteOns", "noteOffs", "completedBursts", "cancelledBursts", "incompleteFlushes")
+    peaks: tuple[str, ...] = ("peakWaitMs", "peakDrainMs")
+    field: str
+    for field in counts + peaks:
+        if field in peaks and value["completedBursts"] == 0:
+            if field not in value or value[field] is not None:
+                raise ValueError("Launchpad peaks require completed bursts")
+        elif type(value.get(field)) is not int or not 0 <= value[field] <= 2**53 - 1:
+            raise ValueError(f"invalid Launchpad metric {field}")
+    bursts: int = value["completedBursts"] + value["cancelledBursts"] + int(value["pending"])
+    edges: int = value["noteOns"] + value["noteOffs"]
+    if bursts > edges or not bursts and (edges or value["incompleteFlushes"]):
+        raise ValueError("inconsistent Launchpad burst counts")
+    if value["completedBursts"] and value["peakWaitMs"] > value["peakDrainMs"]:
+        raise ValueError("Launchpad wait exceeds drain time")
+    return {field: value[field] for field in counts + ("pending",) + peaks}
+
+
 def summarize(report: Any) -> dict[str, Any]:
     """Name recorded metrics without inferring unmeasured hardware behavior."""
     if not isinstance(report, dict) or report.get("format") != "movy-audio-check-v1":
         raise ValueError("expected a movy-audio-check-v1 report")
     if type(report.get("complete")) is not bool:
         raise ValueError("complete must be true or false")
+    if "mode" in report and report["mode"] != "live":
+        raise ValueError("unsupported audio check mode")
+    live: bool = report.get("mode") == "live"
     captured_at: str | None = optional_text(report.get("capturedAt"), "capturedAt")
     engine_build: str | None = optional_text(report.get("engineBuild"), "engineBuild")
     captures: Any = report.get("captures")
@@ -198,7 +222,9 @@ def summarize(report: Any) -> dict[str, Any]:
             if metrics[numerator] is not None and metrics[denominator] is not None and metrics[numerator] > metrics[denominator]:
                 raise ValueError(f"{numerator} exceeds {denominator}")
         tone: Any = capture.get("tone")
-        pcm: str = "unavailable"
+        if (live and "tone" in capture) or (not live and "launchpadTiming" in capture):
+            raise ValueError("capture fields disagree with the audio check mode")
+        pcm: str = "disabled" if live else "unavailable"
         if tone is not None:
             if not isinstance(tone, list) or len(tone) != 5 or any(not number(value) or value < 0 for value in tone):
                 raise ValueError("invalid internal tone metrics")
@@ -213,11 +239,20 @@ def summarize(report: Any) -> dict[str, Any]:
                           "toneMetrics": tone,
                           "requestAtLargestGap": optional_text(capture.get("gapRequest"), "gapRequest"),
                           "requestMetrics": requests})
+        if live:
+            summaries[-1]["launchpadTiming"] = launchpad_timing(capture.get("launchpadTiming"))
+    limitations: list[str] = list(LIMITATIONS)
+    if live:
+        limitations.append("Launchpad peaks cover completed native queue bursts. Drain includes retries and other "
+                           "sources sharing the queue. Direct MIDI and physical pad-to-sound time are unmeasured.")
+    else:
+        limitations.insert(1, "PCM checks the internal test tone, not the host or DAC output.")
     return {"format": "movy-audio-check-summary-v1", "complete": report["complete"],
+            **({"mode": "live"} if live else {}),
             "capturedAt": captured_at, "engineBuild": engine_build or "unknown",
             "setupBefore": setup_snapshot(report.get("setupBefore")),
             "setupAfter": setup_snapshot(report.get("setupAfter")),
-            "captures": summaries, "queue": summarize_queue(report), "limitations": list(LIMITATIONS)}
+            "captures": summaries, "queue": summarize_queue(report), "limitations": limitations}
 
 
 def render(summary: dict[str, Any]) -> str:
@@ -237,6 +272,11 @@ def render(summary: dict[str, Any]) -> str:
             lines.append(f"  Checked samples: {tone[1]}; mismatches: {tone[2]}; max error: {tone[3]}")
         name: str
         value: Any
+        if "launchpadTiming" in capture:
+            lines.append("Live Launchpad queue")
+            for name, value in capture["launchpadTiming"].items():
+                lines.append(f"  {name} = {value if value is not None else 'unavailable'}")
+            lines.append("Audio callback timing")
         for name, value in capture["timing"].items():
             lines.append(f"  {name}: {value if value is not None else 'unavailable'}")
         lines.append(f"Request at largest gap: {capture['requestAtLargestGap'] or 'unavailable'}")

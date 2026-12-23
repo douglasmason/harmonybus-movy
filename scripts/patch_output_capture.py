@@ -56,7 +56,11 @@ def patch_output_capture(root: Path) -> None:
     source = source.replace('if self.chains.worker_profile.enabled || self.chains.thread_profile.enabled { self.profile.enabled', 'if self.output_capture || self.chains.worker_profile.enabled || self.chains.thread_profile.enabled { self.profile.enabled')
     source = source.replace('if self.idle_probe.active {', 'if self.idle_probe.active || self.output_capture {')
     source = source.replace('if self.idle_probe.active &&', 'if (self.idle_probe.active || self.output_capture) &&')
-    source = source.replace('"tcapture" | "icapture")', '"tcapture" | "icapture" | "ocapture")')
+    source = replace_once(source, '"tcapture" | "icapture")', '"tcapture" | "icapture" | "ocapture" | "lcapture")')
+    # Use the same automatic native deadline even if the UI stops polling.
+    source = replace_once(source, '"acapture" => {', '"acapture" | "lcapture" => {')
+    source = replace_once(source, 'self.profile.start_capture(); self.tone_check.start(); }',
+                          'self.profile.start_capture(); if key == "lcapture" { self.tone_check.cancel(); } else { self.tone_check.start(); } }')
     source = replace_once(source, '            "icapture" => {', '''            "ocapture" => {
                 self.chains.worker_profile.stop(); self.chains.thread_profile.stop();
                 pressure_trace::stop(); self.idle_probe.stop(); self.output_capture=false;
@@ -78,6 +82,26 @@ def patch_output_capture(root: Path) -> None:
         assert_eq!(instance.tone_check.state,3);
     }
     #[test]
+    fn live_capture_uses_normal_audio_and_leaves_transport_alone() {
+        let _lock = crate::midi_out::test_guard();
+        let mut instance = Instance::new();
+        instance.set_param("cmd", "acapture");
+        assert_eq!(instance.tone_check.state, 1);
+        instance.set_param("cmd", "lcapture");
+        assert!(instance.profile.enabled);
+        assert!(!instance.engine.playing);
+        assert_ne!(instance.tone_check.state, 1);
+        instance.engine.play();
+        assert!(instance.engine.playing);
+        instance.set_param("cmd", "lcapture");
+        instance.render(&mut [0i16; 256]);
+        assert!(instance.profile.enabled);
+        assert_ne!(instance.tone_check.state, 1);
+        instance.set_param("cmd", "aprof_off");
+        assert!(!instance.profile.enabled);
+        assert!(instance.engine.playing);
+    }
+    #[test]
     fn idle_probe_lifecycle''')
     path.write_text(source)
     path = root / 'engine/crates/movy-dsp/src/audio_profile.rs'
@@ -93,5 +117,5 @@ def patch_queue_report_access(root: Path) -> None:
                           'import { cpuPageActive, toggleCpuDetail, cpuDetail }')
     source = replace_once(source,
                           'clickPreviewTest(Date.now(), appState.shiftHeld, false, false, false, !appState.shiftHeld)',
-                          'clickPreviewTest(Date.now(), appState.shiftHeld, false, false, false, !appState.shiftHeld && cpuDetail.page !== 1)')
+                          "clickPreviewTest(Date.now(), appState.shiftHeld && cpuDetail.page === 1 ? 'live' : appState.shiftHeld, false, false, false, !appState.shiftHeld && cpuDetail.page !== 1)")
     path.write_text(source)

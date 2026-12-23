@@ -83,7 +83,7 @@ def patch_audio_profile(root: Path) -> None:
             const value = String(values[6 + index] || 0);
             fontPrint5x3(W - fontWidth5x3(value), 17 + index * 6, value, 1);
         }
-        fontPrint5x3(0, 59, 'PEAK T' + (values[20] || '-') + ' ' + (values[21] || 0) + 'US JOG:MORE', 1);
+        fontPrint5x3(0, 59, 'T' + (values[20] || '-') + ' ' + (values[21] || 0) + 'US SHIFT+CLICK:LIVE', 1);
         return;
     }''')
     source = replace_once(source, '    clear_screen();', '    clear_screen();\n    if (renderPreviewTest()) return;')

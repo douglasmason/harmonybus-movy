@@ -16,6 +16,8 @@ Status: **not run on physical Move**. Repository tests cannot prove device crack
 
 ## Audio comparison using the existing recorder
 
+For normal playing audio in hbclean.386 or later, use [Live Check](launchpad-live-timing.md). It leaves playback under your control. Compare live runs with other live runs and tone runs with other tone runs.
+
 Use the same Set and tempo for each 35-second capture. Start with queued playback and no interaction. Repeat while playing Launchpad X with screen/LED feedback. Repeat with microphone listening enabled, then combine those workloads and paired browser observation. Include a handoff in the combined run. Record what was heard and the approximate event/time separately from the counters.
 
 Open **Shift + Step 12 → Audio**, click twice to read the instructions and start the existing check. Its test tone temporarily replaces Movy's local output while processing continues; native Move instruments may still sound. Back returns to playing. After **LOG SAVED**, retrieve `audio-check-*.json` from `/data/UserData/schwung/` using your usual file access.

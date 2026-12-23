@@ -4,9 +4,9 @@ from __future__ import annotations
 from typing import Any
 
 
-def timing(map_summary: dict[str, Any]) -> dict[str, Any]:
+def timing(map_summary: dict[str, Any], field: str = "timing") -> dict[str, Any]:
     """Use metrics only from a completed single capture."""
-    return map_summary["captures"][0]["timing"] if map_summary["complete"] and len(map_summary["captures"]) == 1 else {}
+    return map_summary["captures"][0][field] if map_summary["complete"] and len(map_summary["captures"]) == 1 else {}
 
 
 def rate(numerator: int | float | None, denominator: int | float | None, scale: float) -> float | None:
@@ -28,6 +28,8 @@ def observations(map_summary: dict[str, Any]) -> dict[str, tuple[Any, Any]]:
 
 def compare(map_baseline: dict[str, Any], map_experiment: dict[str, Any]) -> dict[str, Any]:
     """Show exposure-normalized rates, separate peaks and observed setup differences."""
+    if map_baseline.get("mode") != map_experiment.get("mode"):
+        raise ValueError("compare two live checks or two tone checks")
     map_baseline_timing: dict[str, Any] = timing(map_baseline)
     map_experiment_timing: dict[str, Any] = timing(map_experiment)
     metrics: list[dict[str, Any]] = []
@@ -59,6 +61,13 @@ def compare(map_baseline: dict[str, Any], map_experiment: dict[str, Any]) -> dic
                         "baseline": map_baseline_changes.get(field),
                         "experiment": map_experiment_changes.get(field),
                         "change": None})
+    if map_baseline.get("mode") == "live":
+        map_field_to_baseline: dict[str, Any] = timing(map_baseline, "launchpadTiming")
+        map_field_to_experiment: dict[str, Any] = timing(map_experiment, "launchpadTiming")
+        for field in map_field_to_baseline or map_field_to_experiment:
+            unit = "ms" if field.endswith("Ms") else "flag" if field == "pending" else "count"
+            metrics.append({"name": "Launchpad " + field, "unit": unit, "baseline": map_field_to_baseline.get(field),
+                            "experiment": map_field_to_experiment.get(field), "change": None})
     map_baseline_context: dict[str, tuple[Any, Any]] = observations(map_baseline)
     map_experiment_context: dict[str, tuple[Any, Any]] = observations(map_experiment)
     context: list[dict[str, Any]] = []

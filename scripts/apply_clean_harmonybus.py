@@ -732,7 +732,7 @@ def main() -> int:
     patch_position_inputs(root)
     from patch_source_routing import finish_source_feedback
     finish_source_feedback(root)
-    for patch_name in ("upstream-0381.patch", "shared-live-gates.patch"):
+    for patch_name in ("upstream-0381.patch", "shared-live-gates.patch", "ui-overhead/priority-input.patch"):
         subprocess.run(["git", "apply", str(Path(__file__).resolve().parents[1] / "integration" / patch_name)], cwd=root, check=True)
     print("HarmonyBus clean integration applied")
     return 0
