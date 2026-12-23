@@ -31,7 +31,7 @@
    <div id="finder-overrides" class="finder-overrides" role="group" aria-label="Note override knobs"></div>
    <button id="finder-reset-overrides" type="button">Reset note overrides</button>
   </details>
-  <div class="toolbar"><strong>Matching scales</strong><button id="finder-phrase" type="button">Add last phrase (K1)</button><button id="finder-apply" type="button">Apply tonic + scale (Copy)</button></div>
+  <div class="toolbar"><strong>Matching scales</strong><button id="finder-auto" type="button" aria-pressed="true" hidden>Follow best match</button><button id="finder-phrase" type="button">Add last phrase (K1)</button><button id="finder-apply" type="button">Apply tonic + scale (Copy)</button></div>
   <div id="finder-candidates" class="finder-candidates" role="group" aria-label="Select candidate scale"></div>
 
   <details id="finder-functions" class="finder-settings finder-functions">
@@ -46,7 +46,7 @@
    <div id="finder-function-current" class="finder-function-current" aria-live="polite">Unknown · no function yet</div>
    <div id="finder-function-timeline" class="finder-function-timeline" role="list" aria-label="Recent detected harmonic functions"></div>
   </details>
-  <p class="hint">Selected tonic is a separate musical choice. Candidate scales come from the shared HarmonyBus catalog; none is applied until Copy. The physical Move has its own microphone analyzer; the connected device mirror does not stream that analyzer into this browser-only timeline.</p>
+  <p class="hint">In Piano or Inline, choose a scale to keep it selected as you listen. Follow best match returns to the highest-ranked scale. Copy applies the selected tonic and scale. The connected Move uses its own microphone analyzer. This timeline uses browser audio only.</p>
  </section>
  <section id="surface" class="workspace-component" data-workspace="pads" aria-label="Interactive Move surface"><div id="knobs" class="knobs" aria-label="Eight touch encoders"></div><div class="playing-grid"><div id="tracks" class="tracks" aria-label="Tracks"></div><div id="pads" class="pads" aria-label="Playing pads"></div><div id="functions" class="functions" aria-label="Editing controls"></div></div><div id="steps" class="steps" aria-label="Sixteen steps"></div><p id="mode-actions-guide" class="mode-actions-guide" aria-live="polite">Mode actions appear when the browser engine is running.</p></section>
 <section class="workspace-component" data-workspace="cloud" aria-label="Follower generators" hidden><p class="component-limit" hidden>Use the Movy Tool tab in Schwung Remote UI to edit the connected Move generators.</p><div class="component-content"></div></section>

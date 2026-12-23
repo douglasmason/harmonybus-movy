@@ -194,7 +194,7 @@ export function createMoveRuntime({request:engineRequest,metadata}){
     result=setFinderLayout(value);
    }else if(action==='tonic'&&Number.isInteger(value)&&value>=0&&value<12){
     result=setFinderTonic(value);
-   }else if(action==='candidate'&&Number.isInteger(value)){
+   }else if(action==='candidate'&&(value===null||typeof value==='object')){
     result=selectScaleCandidate(value);
    }else if(action==='override'&&value&&typeof value==='object'&&
        Number.isInteger(value.note)&&value.note>=0&&value.note<12&&
@@ -204,8 +204,8 @@ export function createMoveRuntime({request:engineRequest,metadata}){
     result=resetScaleNoteOverrides();
    }else if(action==='recentPhrase'){
     result=addRecentPhraseNotes();
-   }else if(action==='apply'){
-    result=commitScaleFindingPreview();
+   }else if(action==='apply'&&(value===null||typeof value==='object')){
+    result=commitScaleFindingPreview(value);
    }else if(action==='clear'){
     result=clearScaleFindingPreview();
    }

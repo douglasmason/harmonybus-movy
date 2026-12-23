@@ -484,6 +484,35 @@ try{
   assert(returnedScreen.y>=headerBox.y+headerBox.height&&returnedScreen.y<viewport.height,'display shortcut returns above the pads');
   await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('#display-dialog').open);
  }
+ // A held B moves D minor down the list. Keep the chosen button and
+ // block Apply until the conflict clears, then verify the native scale.
+ await page.locator('#play-mode').selectOption('8');
+ await page.locator('#finder-layout').selectOption('piano');
+ await page.locator('#finder-auto[aria-pressed="true"]').waitFor();
+ await page.locator('#finder-tonic').selectOption('2');
+ const dMinor=page.locator('#finder-candidates').getByRole('button',{name:'D Minor',exact:true});
+ await dMinor.waitFor();
+ await button('Pad 17').tap(); // Latch C.
+ await page.locator('#finder-apply:enabled').waitFor();
+ await dMinor.tap();
+ await page.locator('#finder-auto[aria-pressed="false"]').waitFor();
+ const chosenButton=await dMinor.elementHandle();
+ await button('Pad 7').focus();await page.keyboard.down('Space'); // Hold B.
+ await page.locator('#finder-apply:disabled').waitFor();
+ assert(await chosenButton.evaluate(node=>node.isConnected&&node.getAttribute('aria-pressed')==='true'));
+ await page.keyboard.up('Space');
+ await page.locator('#finder-apply:enabled').waitFor();
+ assert.equal(await dMinor.getAttribute('aria-pressed'),'true');
+ await page.locator('#finder-apply').tap();
+ await until(async()=>await __wasmRead('ch0:midi_fx1:key_center_tonic')==='D'&&
+                      await __wasmRead('ch0:midi_fx1:key_center_explicit_scale')==='Natural Minor');
+ await page.locator('#finder-auto').tap();
+ await page.locator('#finder-auto[aria-pressed="true"]').waitFor();
+ assert.equal(await page.locator('#finder-candidates button').first().getAttribute('aria-pressed'),'true');
+ assert.equal(await page.evaluate(()=>__wasmRead('ch0:midi_fx1:key_center_explicit_scale')),'Natural Minor',
+   'following the best match changes the preview only');
+ await page.locator('#play-mode').selectOption('0');
+ await page.waitForFunction(()=>document.querySelector('#feedback').textContent.includes('Clips'));
  await checkEncoderActions(browser,page.url());
  await page.context().setOffline(true);await button('Track 13').tap();await button('Step 2').tap();
  assert.equal(await page.locator('#error').textContent(),'');assert.deepEqual(errors,[]);

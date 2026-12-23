@@ -16,6 +16,7 @@ export function mountScaleFinderUI({send,isBrowser}){
  const status=document.querySelector('#finder-mic-status');
  const chroma=document.querySelector('#finder-chroma');
  const candidates=document.querySelector('#finder-candidates');
+ const follow=document.querySelector('#finder-auto');
  const overrides=document.querySelector('#finder-overrides');
  const resetOverrides=document.querySelector('#finder-reset-overrides');
  const functionPin=document.querySelector('#finder-function-pin');
@@ -67,6 +68,43 @@ export function mountScaleFinderUI({send,isBrowser}){
   }
  };
  const request=(action,value)=>{if(active&&isBrowser())send({type:'move_scale_mic',action,value});};
+ const identity=({tonic,scale})=>({tonic,scale});
+ function renderCandidates(finder){
+  // Keep the button under a finger and its Apply target stable until release.
+  if(finder.layout===lastFinder?.layout&&finder.tonic===lastFinder.tonic&&
+     (apply.matches(':active')||candidates.querySelector('button:active')))return;
+  lastFinder=finder;
+  follow.hidden=finder.layout==='family';
+  follow.setAttribute('aria-pressed',String(!finder.manualCandidate));
+  apply.disabled=!finder.canApply;
+  const options=JSON.stringify([finder.candidates,finder.candidateIndex]);
+  if(options===lastCandidates)return;
+  lastCandidates=options;
+  const focused=document.activeElement;
+  const buttons=new Map(Array.from(candidates.children,button=>[button.dataset.key,button]));
+  for(const [index,candidate] of finder.candidates.entries()){
+   const key=candidate.tonic+':'+candidate.scale;
+   let button=buttons.get(key);
+   if(!button){
+    button=document.createElement('button');button.type='button';
+    button.dataset.key=key;
+    button.onclick=()=>request('candidate',identity(candidate));
+   }
+   const selected=String(index===finder.candidateIndex);
+   if(button.dataset.selected!==selected){
+    button.dataset.selected=selected;
+    button.setAttribute('aria-pressed',selected);
+   }
+   const label=names[candidate.tonic]+' '+candidate.name+(candidate.compatible?'':' · extra notes');
+   if(button.textContent!==label)button.textContent=label;
+   button.title='Evidence score '+candidate.score+
+     (candidate.compatible?' · compatible':' · conflicts '+candidate.conflicts);
+   const current=candidates.children[index];
+   if(current!==button)candidates.insertBefore(button,current??null);
+  }
+  while(candidates.children.length>finder.candidates.length)candidates.lastElementChild.remove();
+  if(focused?.parentElement===candidates&&focused!==document.activeElement)focused.focus({preventScroll:true});
+ }
  const analyzer=createScaleMicrophone({
   onChroma:values=>{
    if(!active||!requestedListening||!isBrowser())return;
@@ -148,12 +186,18 @@ export function mountScaleFinderUI({send,isBrowser}){
    request('window',Number(windowSlider.value));
  };
  clear.onclick=()=>{request('clear',null);functionTracker.reset();renderFunctionTimeline();};
- apply.onclick=()=>request('apply',null);
+ follow.onclick=()=>request('candidate',null);
+ apply.onclick=()=>{
+   if(!lastFinder?.canApply)return;
+   const selected=lastFinder.candidates[lastFinder.candidateIndex];
+   if(lastFinder.layout==='family')request('apply',null);
+   else if(selected)request('apply',identity(selected));
+ };
  phrase.onclick=()=>request('recentPhrase',null);
  function update(frame){
    const finder=frame?.scaleFinding;
    if(!isBrowser()||!finder?.active){if(active)stop();return;}
-   active=true;panel.hidden=false;lastFinder=finder;
+   active=true;panel.hidden=false;
    const hasEvidence=!!(finder.latchedNotes||finder.heldNotes||
      finder.chroma?.some(value=>value>0));
    if(previousHasEvidence&&!hasEvidence){
@@ -200,25 +244,7 @@ export function mountScaleFinderUI({send,isBrowser}){
      if(overrideSelects[note].value!==desired)overrideSelects[note].value=desired;
     }
    }
-   const options=JSON.stringify([finder.candidates,finder.candidateIndex]);
-   if(options!==lastCandidates){
-    lastCandidates=options;candidates.replaceChildren();
-    for(const [index,candidate] of finder.candidates.entries()){
-     const button=document.createElement('button');button.type='button';
-     button.dataset.selected=String(index===finder.candidateIndex);
-     button.textContent=names[candidate.tonic]+' '+candidate.name+
-       (candidate.compatible?'':' · extra notes');
-     button.title='Evidence score '+candidate.score+
-       (candidate.compatible?' · compatible':' · conflicts '+candidate.conflicts);
-     button.onclick=()=>request('candidate',index);
-     candidates.append(button);
-    }
-   }
-   apply.disabled=!finder.candidates[finder.candidateIndex]?.compatible||
-     !finder.candidates.length||
-     (!(finder.latchedNotes||finder.heldNotes||finder.chroma.some(value=>value>0)||
-        finder.manualRequired||finder.manualExcluded)&&finder.layout!=='family');
-   if(finder.layout==='family')apply.disabled=finder.selectedPad<0;
+   renderCandidates(finder);
    renderFunctionTimeline();
  }
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&analyzer.active){

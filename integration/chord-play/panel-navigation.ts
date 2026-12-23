@@ -1,5 +1,5 @@
 import {primaryLabel} from '../font/primary.mjs';
-import {groupLabel, panelHeading, panelSpec, normalizedMode, orderPanelGroups} from './panel-catalog.js';
+import {groupLabel, jumpLevels, panelHeading, panelSpec, normalizedMode, orderPanelGroups} from './panel-catalog.js';
 import { renderBrowseView } from './browse-view.js';
 import { drawHeader, drawBankBar } from './header.js';
 import { fontPrint, fontWidth } from '../font/index.js';
@@ -36,10 +36,47 @@ export function panelNavigation(ctl:any,enabled:()=>boolean,modeName:()=>string)
         if(next>=0&&next<pages.length)jump(pages[next],{remember:false});
         appState.dirty=true;return ctl.pageIndex;
     };
-    ctl.goToPage=(index:number,options:any={})=>{available();const result=jump(index,options);category=group(ctl.page);menu=false;return result;};
+    // A Shift-click on a long Settings row uses the same picker, jog and Back
+    // as Sections. Only confirmation loads a page. The row can differ from
+    // the category of the page underneath it.
+    const openSections=ctl.openPicker.bind(ctl);
+    const jumping=():boolean=>!!(ctl.pickerOpen&&ctl.pickerEntries[0]?.jumpLevel);
+    ctl.openPicker=()=>{
+        if(!menu||!available())return openSections();
+        const name=groups()[choice],levels=jumpLevels(mode(),name);
+        if(!levels)return openSections();
+        const pages=indices(name);
+        const entries=levels.flatMap(level=>{
+            const index=pages.find(candidate=>ctl.pages[candidate].level===level);
+            if(index===undefined)return [];
+            const page=ctl.pages[index];
+            return [{name:panelHeading(mode(),page,page.name),index,jumpLevel:level}];
+        });
+        if(!entries.length)return openSections();
+        ctl.state.pickerEntries=entries;
+        ctl.state.pickerIndex=0;
+        ctl.state.pickerOpen=true;
+        appState.dirty=true;
+        return true;
+    };
+    ctl.goToPage=(index:number,options:any={})=>{
+        // Track changes and layout rebuilds restore the row, never an old jump.
+        if(jumping())ctl.closePicker();
+        available();
+        const result=jump(index,options);category=group(ctl.page);menu=false;return result;
+    };
     // The shared picker jumps internally, bypassing the public goToPage wrapper.
     const selectSection=ctl.pickerSelect.bind(ctl);
     ctl.pickerSelect=()=>{
+        if(jumping()){
+            const entry=ctl.pickerEntries[ctl.pickerIndex];
+            ctl.closePicker();
+            appState.dirty=true;
+            const page=ctl.pages[entry.index];
+            if(!menu||page?.level!==entry.jumpLevel||group(page)!==groups()[choice])return false;
+            ctl.goToPage(entry.index,{remember:false});
+            return true;
+        }
         const selected=selectSection();
         if(selected && available()){category=group(ctl.page);menu=false;}
         return selected;
@@ -72,12 +109,32 @@ export function panelNavigation(ctl:any,enabled:()=>boolean,modeName:()=>string)
         active:available,
         isMenu:()=>available()&&menu,
         click():boolean {if(!available()||modal())return false;if(menu){category=groups()[choice]??'Core';menu=false;const first=indices()[0];if(first!==undefined)jump(first,{remember:false});}else open();appState.dirty=true;return true;},
-        back():boolean {if(!available()||modal())return false;if(menu){if(category!=='Core'){menu=false;const target=ctl.pages[coreReturnIndex];jump(target&&group(target)==='Core'?coreReturnIndex:0,{remember:false});category='Core';}else close();}else if(category!=='Core')open();else return false;appState.dirty=true;return true;},
+        back():boolean {
+            if(jumping()){appState.dirty=true;return ctl.closePicker();}
+            if(!available()||modal())return false;
+            if(menu){
+                if(category!=='Core'){
+                    menu=false;
+                    const target=ctl.pages[coreReturnIndex];
+                    jump(target&&group(target)==='Core'?coreReturnIndex:0,{remember:false});
+                    category='Core';
+                }else close();
+            }else if(category!=='Core')open();
+            else return false;
+            appState.dirty=true;return true;
+        },
         renderMenu():boolean {
-            if(!menu||!available()||ctl.pickerOpen)return false;
-            const currentMode=mode();
-            const rows=groups().map(name=>({name:(name===category?'* ':'  ')+primaryLabel(groupLabel(name,currentMode))}));
-            renderBrowseView(rows,choice,primaryLabel(currentMode+' > Settings'),primaryLabel('Left:back Click:enter'));
+            if(!menu||!available())return false;
+            const currentMode=mode(),names=groups(),highlight=names[choice];
+            if(ctl.pickerOpen){
+                if(!jumping())return false;
+                const rows=ctl.pickerEntries.map((entry:{name:string})=>({name:primaryLabel(entry.name)}));
+                renderBrowseView(rows,ctl.pickerIndex,primaryLabel(groupLabel(highlight,currentMode)+' > Jump to'),primaryLabel('Back:cancel Click:go'));
+                return true;
+            }
+            const rows=names.map(name=>({name:(name===category?'* ':'  ')+primaryLabel(groupLabel(name,currentMode))}));
+            const hint=jumpLevels(currentMode,highlight)?'Click:enter Shift+click:jump':'Left:back Click:enter';
+            renderBrowseView(rows,choice,primaryLabel(currentMode+' > Settings'),primaryLabel(hint));
             return true;
         },
         renderTrail():void {

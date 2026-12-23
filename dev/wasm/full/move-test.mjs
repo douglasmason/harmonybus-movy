@@ -107,6 +107,34 @@ test('direct play-mode choices retain device Back history, playback and saved pe
   await cc(52);
   assert.equal(Number(service.read('motif_clip_info_1').split(',')[4]),3);
   assert.equal(service.read('capture_pitch_classes_1'),'0');
+  // A delayed browser action must never select or commit the new occupant
+  // of a row. Exercise the actual Move message bridge and the native key.
+  await choose(8);
+  const finder=(action,value)=>send({type:'move_scale_mic',action,value});
+  await finder('layout','inline');
+  await finder('clear');
+  await finder('tonic',5);
+  await finder('override',{note:5,mode:1});
+  await until(()=>frame.scaleFinding?.tonic===5&&frame.scaleFinding.canApply);
+  const key=()=>['tonic','explicit_scale'].map(field=>service.read('ch0:midi_fx1:key_center_'+field));
+  const previousKey=key();
+  const choice={tonic:5,scale:'Natural Minor'};
+  await finder('candidate',choice);
+  await until(()=>frame.scaleFinding.manualCandidate);
+  const selected=()=>frame.scaleFinding.candidates[frame.scaleFinding.candidateIndex].scale;
+  assert.equal(selected(),choice.scale);
+  await finder('candidate',0);
+  await finder('candidate',{...choice,tonic:0});
+  await finder('apply',{tonic:5,scale:'Major'});
+  await finder('apply',null);
+  assert.equal(selected(),choice.scale);
+  assert.deepEqual(key(),previousKey,'invalid messages and stale Apply leave the live key alone');
+  await finder('apply',choice);
+  await until(()=>key().join(' ')==='F Natural Minor');
+  await finder('candidate',null);
+  await until(()=>!frame.scaleFinding.manualCandidate);
+  assert.equal(frame.scaleFinding.candidateIndex,0);
+  await finder('resetOverrides');
   assert.deepEqual(errors,[]);
  }finally{service.socket.close();}
 });
