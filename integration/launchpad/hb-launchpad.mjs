@@ -203,7 +203,7 @@ for(let now=1021;now<=1070;now++)tickLaunchpad(now);
 assert.equal(previewReads,2,'the second bank waits for the next bounded polling slot');
 const firstFrame=unpack(sent.at(-1));
 assert.equal(firstFrame[6],3);
-assert.equal((firstFrame.length-8)/5,73,'both completed banks paint in one RGB message');
+assert.equal((firstFrame.length-8)/5,80,'pads, eight operations, latch and seven actions paint in one RGB message');
 const stagedStart=sent.length;
 onMidiMessageExternal([176,89,127]);
 for(let now=1071;now<=1120;now++)tickLaunchpad(now);
@@ -234,11 +234,11 @@ assert.deepEqual(unpack(sent[miniStart]),[240,0,32,41,2,13,14,1,247], 'Mini ente
 assert.equal(sent.length-miniStart,2,'Mini initialization has no X pressure-configuration command');
 const miniFrame=unpack(sent.at(-1));
 assert.deepEqual(miniFrame.slice(0,7),[240,0,32,41,2,13,3]);
-assert.equal((miniFrame.length-8)/5,73,'Mini paints the same complete grid, top controls and modifier');
-const miniAddresses=Array.from({length:73},(_,index)=>miniFrame[8+index*5]);
+assert.equal((miniFrame.length-8)/5,80,'Mini paints the same full grid, top operations and right actions');
+const miniAddresses=Array.from({length:80},(_,index)=>miniFrame[8+index*5]);
 assert.deepEqual([...miniAddresses].sort((a,b)=>a-b),
     [...Array.from({length:64},(_,index)=>(Math.floor(index/8)+1)*10+index%8+1),
-        89,91,92,93,94,95,96,97,98].sort((a,b)=>a-b));
+        19,29,39,49,59,69,79,89,91,92,93,94,95,96,97,98].sort((a,b)=>a-b));
 values.set('approach_latch_slots','0');
 const miniControls=writes.length;
 onMidiMessageExternal([176,89,127]);onMidiMessageExternal([176,91,127]);onMidiMessageExternal([176,91,0]);
@@ -247,6 +247,10 @@ const miniDrainStart=sent.length;
 for(let now=1661;now<=1710;now++)tickLaunchpad(now);
 assert.equal(sent.length,miniDrainStart,'Mini keeps X full-frame USB drain headroom');
 onMidiMessageExternal([176,89,0]);
+const sideLoopBefore=seqState.loopMode;
+onMidiMessageExternal([176,59,127]);onMidiMessageExternal([176,59,0]);
+assert.equal(seqState.loopMode,sideLoopBefore,
+    'Mini right Loop routes through Move mode actions, without global bar-editor latching');
 const miniNotes=midi.length;
 onMidiMessageExternal([144,11,127]);onMidiMessageExternal([144,11,127]);
 selectTrack(3);onMidiMessageExternal([144,11,0]);
@@ -403,6 +407,104 @@ acknowledge=true;tickLaunchpad(2860);
 globalThis.overtakeParked=false;setFlag('hblaunchpad',0);surfaceInput.release(1);flushLaunchpadInput();
 selectTrack(5);
 console.log('Launchpad lifecycle: all profiles cancel before busy retries, release controls/claims, keep fence identity and preserve other surfaces');
+
+// A held note or top operation keeps its owner through the real mode selector.
+{
+    const buttons=await import('../dist/esm/seq/router-buttons.js');
+    const grid=await import('../dist/esm/seq/grid.js');
+    const performance=await import('../dist/esm/renderer/hb-performance.js');
+    const {seqCmdFlush}=await import('../dist/esm/seq/engine.js');
+    const cc=(key,value)=>globalThis.onMidiMessageInternal([176,key,value]);
+    const press=key=>{cc(key,127);cc(key,0);};
+    function choose(mode){
+        press(50);assert(buttons.inputModeSelectorOpen());
+        cc(14,(128+mode-buttons.inputModeSelectorChoice())%128);press(MoveMainButton);
+        assert.equal(buttons.sessionPlayMode(),mode);
+    }
+    function eventsSince(start){
+        assert(flushLaunchpadInput());
+        return nativeWrites.slice(start).filter(([key])=>key==='surface_events')
+            .flatMap(([,batch])=>batch.split(';').map(event=>event.split(',').slice(1,6).map(Number)));
+    }
+    function commandsSince(start){
+        seqCmdFlush();
+        return nativeWrites.slice(start).filter(([key])=>key==='cmd').flatMap(([,commands])=>commands.split(';'));
+    }
+    const openProfile=model=>{
+        setFlag('hblaunchpad',model);
+        tickLaunchpad(2900);tickLaunchpad(2910);tickLaunchpad(2920);
+    };
+    for(const model of [1,2,3]){
+        const pad=launchpadNote(model,0),top=model===1?104:91;
+        selectTrack(0);keyboardState.layout=0;
+        performance.setHbPerformanceMode(1);performance.openHbPlayPanel(1);
+        openProfile(model);
+        const start=writes.length,beforeMidi=midi.length;
+        onMidiMessageExternal([176,top,127]);
+        onMidiMessageExternal([144,pad,120]);
+        choose(4);
+        const lane=grid.gridWindow('launchpad').lane;
+        onMidiMessageExternal([176,top,127]);
+        assert.equal(grid.gridWindow('launchpad').lane,lane,'a duplicate press cannot navigate Grid');
+        onMidiMessageExternal([176,top,0]);
+        assert(writes.slice(start).some(([,key,value])=>key.endsWith('motion_gesture_1')&&value.startsWith('Up,')),
+            'Grid returns an operation release to the original page');
+        onMidiMessageExternal([160,pad,0]);onMidiMessageExternal([144,pad,0]);
+        assert.deepEqual(midi.slice(beforeMidi),[[0,144,38,120],[0,160,38,0],[0,128,38,0]]);
+        choose(1);
+        selectTrack(5);keyboardState.layout=3;
+        const before=nativeWrites.length;
+        onMidiMessageExternal([144,pad,96]);assert(flushLaunchpadInput());
+        selectTrack(6);choose(4);
+        onMidiMessageExternal([160,pad,77]);onMidiMessageExternal([128,pad,0]);
+        choose(1);onMidiMessageExternal([160,pad,94]);
+        assert.deepEqual(eventsSince(before),[[5,144,pad,48,96],[5,160,pad,48,77],[5,128,pad,48,0]],
+            'Grid retains the original native track and pitch until release');
+        assert(!commandsSince(before).some(command=>command.startsWith('gtog ')));
+        unloadLaunchpad();
+    }
+    selectTrack(5);openProfile(2);
+    const beforeSwitch=nativeWrites.length;
+    onMidiMessageExternal([144,11,88]);
+    selectTrack(0);onMidiMessageExternal([144,11,80]);onMidiMessageExternal([144,11,0]);
+    assert.deepEqual(eventsSince(beforeSwitch),[[5,144,11,48,88],[5,128,11,48,0]],'switching to a direct MIDI track retires the prior native note');
+    assert.deepEqual(midi.slice(-2),[[0,144,48,80],[0,128,48,0]]);
+    selectTrack(5);
+    const takeover=nativeWrites.length;
+    onMidiMessageExternal([144,11,96]);choose(4);
+    onMidiMessageExternal([144,11,101]);onMidiMessageExternal([128,11,0]);
+    assert.deepEqual(eventsSince(takeover),[[5,144,11,48,96],[5,128,11,48,0]],'a fresh Grid onset retires a missed note-off');
+    assert.equal(commandsSince(takeover).filter(command=>command.startsWith('gtog ')).length,1);
+    const beforeCancel=nativeWrites.length;
+    grid.gridPad('move',1,true,98);
+    onMidiMessageExternal([144,11,100]);unloadLaunchpad();openProfile(2);
+    onMidiMessageExternal([128,11,0]);
+    assert(!commandsSince(beforeCancel).some(command=>command.startsWith('gtog ')),'unloading cancels pending edits');
+    grid.gridPad('move',1,false,0);
+    assert.equal(commandsSince(beforeCancel).filter(command=>command.startsWith('gtog ')).length,1,'Move keeps its pending edit');
+    const suspended=nativeWrites.length;
+    onMidiMessageExternal([144,11,95]);choose(0);onMidiMessageExternal([128,11,0]);
+    choose(4);onMidiMessageExternal([128,11,0]);choose(1);
+    assert(!commandsSince(suspended).some(command=>command.startsWith('gtog ')),'Clips cannot leave a pending Grid toggle');
+    const cloud=await import('../dist/esm/seq/cloud-surface.js');
+    const generator=await import('../dist/esm/seq/comp-generator.js');
+    generator.generatorTarget(2,1);
+    assert(generator.generatorWrite('cg_source_style','Cloud',2));
+    const beforeCloud=nativeWrites.length;
+    onMidiMessageExternal([144,11,93]);cloud.setCloudSurface(true);assert(cloud.cloudSurfaceActive());
+    onMidiMessageExternal([144,88,72]);onMidiMessageExternal([160,11,63]);onMidiMessageExternal([144,11,0]);
+    cloud.setCloudSurface(false);onMidiMessageExternal([160,88,55]);onMidiMessageExternal([128,88,0]);
+    assert.deepEqual(eventsSince(beforeCloud),[[5,144,11,48,93],[5,160,11,48,63],[5,128,11,48,0]]);
+    assert(commandsSince(beforeCloud).includes('gcloud 2 95 127 127 0'),'leaving Cloud closes only its own contact');
+    const beforeField=nativeWrites.length;
+    onMidiMessageExternal([144,11,85]);assert(flushLaunchpadInput());
+    choose(5);onMidiMessageExternal([128,11,0]);onMidiMessageExternal([144,88,88]);
+    choose(1);onMidiMessageExternal([128,88,0]);onMidiMessageExternal([160,11,50]);
+    assert(nativeWrites.slice(beforeField).some(([key])=>key==='surface_release_source'),'Field explicitly cancels prior notes');
+    assert.deepEqual(eventsSince(beforeField),[[5,144,11,48,85]],'Field releases cannot start keyboard notes');
+    unloadLaunchpad();setFlag('hblaunchpad',0);keyboardState.layout=0;
+}
+console.log('Launchpad mode changes preserve notes, pressure and top operations and cancel stale edits');
 
 // The external renderer holds pulse peaks, including nested/error restoration.
 const { withSteadyHarmonyLights, harmonyPulse } = await import('../dist/esm/keyboard/harmony-pads.js');
@@ -821,3 +923,69 @@ assert.equal(seqState.playing,false,'idle test leaves transport stopped');
 renderCpuView(buildCpuPageVM());assert.equal(overflow,false);
 cancelPreviewTest();globalThis.host_write_file=previousWrite;globalThis.host_read_file=previousRead;
 console.log('Host-output jog and legacy thread test: native 65-second completion, paired timing, one report and display bounds pass');
+
+// Exercise the production loader. Preview polling can happen after the first
+// pad, and a blocked batch from the old set must never reach the new chains.
+{
+    unloadLaunchpad();
+    const {installMockFs}=await import('./mock-fs.mjs');
+    const activeSet='/data/UserData/schwung/active_set.txt';
+    const fs=installMockFs();
+    installMockEngine();
+    const sets=await import('../dist/esm/seq/set-session.js');
+    sets.resetSetSession();
+    setFlag('setcommit',0);
+    const blocking=globalThis.host_module_set_param_blocking;
+    const records=[];
+    let busy=false;
+    globalThis.host_module_set_param_blocking=(key,value,timeout)=>{
+        if(key==='state'||key.startsWith('surface_'))records.push([key,value]);
+        return key.startsWith('surface_')?!busy:blocking(key,value,timeout);
+    };
+    function loadSet(name){
+        fs.files[activeSet]=name+'\n'+name;
+        for(let step=0;step<200;step++){seqEngineTick();sets.sessionTick();}
+        assert(sets.sessionReady());
+        assert.equal(sets.currentSetUuid(),name);
+        keyboardState.mode=1;keyboardState.layout=3;keyboardState.scale=0;
+        keyboardState.rootPc=0;keyboardState.octave.fill(4);selectTrack(5);
+        setFlag('hblaunchpad',2);
+        portFor(5).getParam=key=>key.includes('surface_view')?frame():'';
+        portFor(5).setParam=(key,value)=>{writes.push([5,key,value]);return true;};
+    }
+    loadSet('__pending-2-3');
+    tickLaunchpad(0);tickLaunchpad(10);tickLaunchpad(20);tickLaunchpad(80);
+    onMidiMessageExternal([144,11,111]);tickLaunchpad(130);
+    assert.equal(records.at(-1)[0],'surface_events');
+    records.length=0;
+    loadSet('Set-A'); // Provisional ID resolves to the same live Set.
+    tickLaunchpad(190);
+    onMidiMessageExternal([128,11,0]);tickLaunchpad(200);
+    assert.deepEqual(records.map(([key])=>key),['surface_events'],'rename keeps the original hold');
+    assert.deepEqual(records[0][1].split(',').slice(1,4),['5','128','11']);
+    for(const reload of [false,true]){
+        onMidiMessageExternal([144,12,90]);
+        busy=true;assert(!flushLaunchpadInput());
+        records.length=0;
+        if(reload)sets.reloadCurrentSet();
+        loadSet('Set-B');
+        assert.deepEqual(records.map(([key])=>key),['surface_release_source','state'],
+            'the stale batch is cancelled before loading, even on a same-ID restore');
+        const fence=records[0][1];
+        const start=writes.length;
+
+        busy=false;
+        if(!reload)tickLaunchpad(Date.now()); // second pass starts with input before any poll
+        onMidiMessageExternal([144,11,88]);onMidiMessageExternal([128,11,0]);
+        tickLaunchpad(Date.now()+60);tickLaunchpad(Date.now()+120);
+        assert(records.filter(([key])=>key==='surface_release_source').every(([,value])=>value===fence));
+        const result=records.filter(([key])=>key==='surface_events');
+        assert.equal(result.length,1);
+        assert.deepEqual(result[0][1].split(';').map(event=>event.split(',').slice(1,6).map(Number)),
+            [[5,144,11,48,88],[5,128,11,48,0]],'first note belongs to the new track and stale note 12 never arrives');
+        assert.deepEqual(writes.slice(start).filter(([,key])=>key.includes('surface_')).map(([,key])=>key),
+            ['midi_fx1:surface_enabled','midi_fx1:surface_preview0','midi_fx1:surface_preview1']);
+    }
+    unloadLaunchpad();
+}
+console.log('Launchpad Sets: rename retains the hold, switch and reload cancel retries and rebuild both banks');

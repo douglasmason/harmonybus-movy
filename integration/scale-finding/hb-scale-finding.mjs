@@ -415,3 +415,64 @@ for(const layout of ['piano','inline']){
     assert(!snapshot().manualCandidate&&!snapshot().canApply);
 }
 console.log('Scale Finding: live K7 choice, reranking, browser dispatch, pitch threshold and physical Copy pass');
+
+// Exercise the whole LED pass. A second Copy painter used to toggle between
+// two palettes on every tick, even when no control or microphone had moved.
+const {seqLedsTick}=await import('../dist/esm/seq/leds.js');
+const {WHITE_DIM,WHITE_BRIGHT}=await import('../dist/esm/seq/colors.js');
+const {modeActionDescriptors,modeButtonColor}=await import('../dist/esm/seq/mode-buttons.js');
+const setButton=globalThis.setButtonLED;
+const copyColors=[];
+globalThis.setButtonLED=(cc,color)=>{if(cc===60)copyColors.push(color);};
+try{
+    for(const layout of ['family','piano','inline']){
+        scale.setFinderLayout(layout);
+        for(const overrides of [false,true]){
+            scale.setScaleOverridePanel(overrides);
+            scale.clearScaleFindingPreview();
+            for(let frame=0;frame<6;frame++)seqLedsTick();
+            copyColors.length=0;
+            for(let frame=0;frame<100;frame++)seqLedsTick();
+            assert.deepEqual(copyColors,[],layout+' idle Copy LED');
+            assert(scale.selectScaleFindingPad(layout==='family'?24:16));
+            const ranked=snapshot().candidates;
+            for(let frame=0;frame<100;frame++)seqLedsTick();
+            assert.deepEqual(copyColors,[WHITE_BRIGHT],layout+' Copy brightens once');
+            assert(modeActionDescriptors().find(action=>action.cc===60).available);
+            assert.equal(modeButtonColor(60,WHITE_DIM),WHITE_BRIGHT);
+            scale.renderScaleFinding();
+            assert.equal(snapshot().candidates,ranked,'LEDs, display and snapshots reuse one ranking');
+            scale.clearScaleFindingPreview();
+            seqLedsTick();
+            assert.deepEqual(copyColors,[WHITE_BRIGHT,WHITE_DIM],layout+' Copy dims once');
+        }
+    }
+}finally{
+    globalThis.setButtonLED=setButton;
+}
+scale.setScaleOverridePanel(false);
+const empty=snapshot().candidates;
+assert(Object.isFrozen(empty)&&empty.every(item=>Object.isFrozen(item)&&Object.isFrozen(item.notes)),
+    'a browser snapshot cannot modify a cached ranking or any pitch list');
+scale.setScaleMicrophoneAvailable(true);
+scale.setScaleMicrophoneListening(true);
+scale.setScaleEvidenceWindowMs(120);
+scale.ingestScaleChroma(Array(12).fill(.01),2000);
+assert.equal(snapshot().candidates,empty,'sub-threshold noise leaves the ranking intact');
+scale.ingestScaleChroma(flatSeven,2500);
+const heard=snapshot().candidates;
+assert.notEqual(heard,empty);
+assert(heard.find(match=>match.scale==='Major').compatible,'microphone evidence is advisory');
+assert(scale.selectScaleCandidate(major));
+assert.equal(snapshot().candidates,heard,'changing the chosen row keeps the ranking');
+scale.setScaleNoteOverride(10,1);
+assert(!snapshot().candidates.find(match=>match.scale==='Major').compatible,'requiring B flat is binding');
+scale.setScaleNoteOverride(10,-1);
+assert(!snapshot().candidates.find(match=>match.scale==='Mixolydian').compatible,'excluding B flat is binding');
+scale.resetScaleNoteOverrides();
+scale.setFinderTonic(5);
+assert(snapshot().candidates.every(match=>match.tonic===5));
+scale.setScaleFindingEnabled(false);
+scale.setScaleFindingEnabled(true);
+assert(!snapshot().canApply&&!snapshot().manualCandidate,'mode change removes live evidence and choice');
+console.log('Scale Finding: shared Copy LED, immutable ranking and evidence changes pass');

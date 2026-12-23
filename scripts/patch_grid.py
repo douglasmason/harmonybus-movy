@@ -124,17 +124,6 @@ def patch_grid(root: Path) -> None:
     source = source.replace('        restoreTrailSettings(o.padTrails);','        restoreGrid(o.gridRows);\n        restoreTrailSettings(o.padTrails);')
     source = source.replace('    restoreJoint(null);','    restoreGrid(null);\n    restoreJoint(null);')
     path.write_text(source)
-    path = root / 'src/surfaces/launchpad.ts'
-    source = "import { gridActive, gridColors, gridPad, gridPressure, gridNavigate, gridSurfaceControl } from '../seq/grid.js';\n"+path.read_text()
-    source = source.replace('    sample(now);','    if(gridActive()){frameReady=true;}else sample(now);')
-    source = source.replace('const desired = withSteadyHarmonyLights(() => withHarmonyPadFrame(colors));','const desired = gridActive()?gridColors("launchpad",8,8):withSteadyHarmonyLights(() => withHarmonyPadFrame(colors));')
-    source = source.replace('    if (top >= 0 && top < 8) {','''    if(gridActive()&&top>=0&&top<4){if(value)gridNavigate('launchpad',top===2?-1:top===3?1:0,top===0?1:top===1?-1:0,8,8);return;}
-    if(gridActive()&&top>=4&&top<8){if(value)gridSurfaceControl('launchpad',top);return;}
-    if(gridActive()&&index>=0&&(type===128||type===144||type===160)){
-        if(type===160)gridPressure('launchpad',index,value);else gridPad('launchpad',index,type===144&&value>0,value,8,8,modifier);return;
-    }
-    if (top >= 0 && top < 8) {''')
-    path.write_text(source)
 
     path = root / 'src/undo/verbs.ts'
     source = path.read_text().replace("    'tog',", "    'gtog', 'tog',").replace("    'watch',", "    'gview', 'watch',")

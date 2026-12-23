@@ -10,7 +10,7 @@ import { keyboardState } from '../keyboard/state.js';
 import { SCALES, FOLLOWER_SCALE_NAMES, FOLLOWER_KEYBOARD_SCALES } from '../scale-catalog.js';
 import { portFor } from '../track/registry.js';
 import { returnPreviousInputView } from './router-buttons.js';
-import { sendPadLedFrame, cachedSetAnimLED, cachedSetButtonLED, invalidateInputModeLeds } from './led-cache.js';
+import { sendPadLedFrame, cachedSetAnimLED, invalidateInputModeLeds } from './led-cache.js';
 import { drawHeader } from '../renderer/header.js';
 import { fontPrint, fontWidth } from '../font/index.js';
 import { setPadPosition } from './pad-position.js';
@@ -24,7 +24,7 @@ const ORIGINAL_FAMILIES = ['Major','Minor','Mel Min','Harm Min'] as const;
 type ScaleDefinition = {name:string;degrees:number[]};
 type Selection = {pad:number;tonic:number;scale:string;display:string;supported:boolean};
 export type FinderLayout='family'|'piano'|'inline';
-export type ScaleCandidate={tonic:number;name:string;scale:string;notes:number[];conflicts:number;missing:number;score:number;compatible:boolean};
+export type ScaleCandidate=Readonly<{tonic:number;name:string;scale:string;notes:readonly number[];conflicts:number;missing:number;score:number;compatible:boolean}>;
 const FINDER_LAYOUTS:FinderLayout[]=['family','piano','inline'];
 type CandidateKey=Pick<ScaleCandidate,'tonic'|'scale'>;
 // Use the generated keyboard-to-engine mapping, including the two
@@ -233,19 +233,27 @@ export function clearScaleEvidence():void{
     latchedNotes=0;heldNotes=0;livePads.clear();microphoneChroma.fill(0);lastEvidenceAt=0;
     selectedScale=null;appState.dirty=true;
 }
-function evidenceWeight(note:number):number{
+const PITCH_THRESHOLD=0.2;
+function evidenceWeight(note:number,required:number):number{
     if(noteOverrides[note]===-1)return 0;
-    const manual=((latchedNotes|heldNotes|manualRequiredMask())&(1<<note))!==0?1:0;
-    return Math.max(manual,microphoneChroma[note]>=0.2?microphoneChroma[note]:0);
+    if(required&(1<<note))return 1;
+    return microphoneChroma[note]>=PITCH_THRESHOLD?microphoneChroma[note]:0;
 }
+// Move, Launchpad, the display and browser snapshots share one ranking.
+// Compare actual inputs so a missed invalidation cannot yield a stale Copy.
+let ranking:{tonic:number;manualNotes:number;excluded:number;evidence:number[];
+    candidates:readonly ScaleCandidate[]}|undefined;
 /** Rank existing catalog definitions. Never invent a mode or apply it
  * automatically. Exact compatible matches sort ahead of approximate matches. */
-export function scaleFindingCandidates():ScaleCandidate[]{
-    const evidence=Array.from({length:12},(_,note)=>evidenceWeight(note));
-    const total=evidence.reduce((sum,value)=>sum+value,0);
+export function scaleFindingCandidates():readonly ScaleCandidate[]{
     const excluded=manualExcludedMask();
     const manualNotes=(latchedNotes|heldNotes|manualRequiredMask())&~excluded;
-    return SCALES.filter((entry:ScaleDefinition)=>nativeScaleNames.has(entry.name))
+    if(ranking&&ranking.tonic===referenceTonic&&ranking.manualNotes===manualNotes&&
+       ranking.excluded===excluded&&ranking.evidence.every((value,note)=>
+           value===evidenceWeight(note,manualNotes)))return ranking.candidates;
+    const evidence=Array.from({length:12},(_,note)=>evidenceWeight(note,manualNotes));
+    const total=evidence.reduce((sum,value)=>sum+value,0);
+    const candidates=SCALES.filter((entry:ScaleDefinition)=>nativeScaleNames.has(entry.name))
         .map((entry:ScaleDefinition)=>{
             const notes=entry.degrees.map(degree=>clampMod(referenceTonic+degree,12));
             const inSet=new Set(notes);
@@ -264,13 +272,15 @@ export function scaleFindingCandidates():ScaleCandidate[]{
             const tonicEvidence=evidence[referenceTonic]||0;
             const score=Math.round(100*(covered-4*conflicts+tonicEvidence*.04
                 -(total>0?missing*.025:0)))/100;
-            return {tonic:referenceTonic,name:entry.name,
-                scale:nativeScaleNames.get(entry.name)!,notes,
-                conflicts:Math.round(conflicts*100)/100,missing,score,compatible};
+            return Object.freeze({tonic:referenceTonic,name:entry.name,
+                scale:nativeScaleNames.get(entry.name)!,notes:Object.freeze(notes),
+                conflicts:Math.round(conflicts*100)/100,missing,score,compatible});
         }).sort((left,right)=>Number(right.compatible)-Number(left.compatible)
             ||right.score-left.score||left.missing-right.missing||left.name.localeCompare(right.name));
+    ranking={tonic:referenceTonic,manualNotes,excluded,evidence,candidates:Object.freeze(candidates)};
+    return ranking.candidates;
 }
-function candidatePosition(candidates:ScaleCandidate[]):number{
+function candidatePosition(candidates:readonly ScaleCandidate[]):number{
     return selectedScale===null?0:candidates.findIndex(option=>option.scale===selectedScale);
 }
 export function selectScaleCandidate(choice:CandidateKey|null):boolean{
@@ -346,8 +356,8 @@ export function clearScaleFindingPreview():boolean {
 function canApplyPreview(candidate?:ScaleCandidate):boolean{
     if(!scaleFindingActive())return false;
     if(finderLayout==='family')return !!scalePadSelection(selectedPad)?.supported;
-    return !!candidate?.compatible&&(manualExcludedMask()!==0||
-        microphoneChroma.some((_,note)=>evidenceWeight(note)>0));
+    return !!candidate?.compatible&&(!!(latchedNotes|heldNotes)||noteOverrides.some(mode=>mode!==0)||
+        microphoneChroma.some(value=>value>=PITCH_THRESHOLD));
 }
 export function scaleFindingCanApply():boolean {
     if(!scaleFindingActive()||finderLayout==='family')return canApplyPreview();
@@ -493,10 +503,7 @@ export function paintScaleFindingSteps():boolean{
         cachedSetAnimLED(knob,color,color,0);
         cachedSetAnimLED(71+knob,color,color,0,true);
     }
-    // Finder's pad/knob painter returns before the ordinary button pass.
-    // Keep the real Copy/Apply arm illuminated using the shared LED cache:
-    // dim when awaiting a selection, bright when Copy can commit tonic+scale.
-    cachedSetButtonLED(60,scaleFindingCanApply()?120:123);
+    // The shared button pass already owns Copy, including in overrides.
     return true;
 }
 const shorten=(value:string):string=>{
@@ -544,7 +551,8 @@ export function renderScaleFinding():void{
         const selectedCandidate=candidatePosition(candidates);
         fontPrint(2,12,shorten(finderLayout.toUpperCase()+' '+NOTE_NAMES[referenceTonic]+
             (selectedScale===null?'  Auto':'  Chosen')),1);
-        const evidence=Array.from({length:12},(_,note)=>evidenceWeight(note)>0?NOTE_NAMES[note]:'')
+        const required=latchedNotes|heldNotes|manualRequiredMask();
+        const evidence=Array.from({length:12},(_,note)=>evidenceWeight(note,required)>0?NOTE_NAMES[note]:'')
             .filter(Boolean).join(' ');
         fontPrint(2,22,shorten('Notes: '+(evidence||'none')),1);
         for(let index=0;index<2;index++){
