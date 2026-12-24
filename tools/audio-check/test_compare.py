@@ -12,7 +12,7 @@ from typing import Any
 
 from analyze import summarize
 from compare import compare, render_comparison
-from test_analyze import READER, synthetic_report
+from test_analyze import READER, live_report, synthetic_report
 
 
 def contextual_report() -> dict[str, Any]:
@@ -35,6 +35,18 @@ def contextual_report() -> dict[str, Any]:
 
 class ComparisonTests(unittest.TestCase):
     """Test interpretation with unequal durations, missing data and reload evidence."""
+
+    def test_live_checks_require_live_baselines_and_preserve_independent_peaks(self) -> None:
+        """Tone checks cannot act as baselines for the live workload."""
+        map_baseline: dict[str, Any] = summarize(live_report())
+        with self.assertRaisesRegex(ValueError, "two live checks"):
+            compare(summarize(synthetic_report()), map_baseline)
+        map_experiment: dict[str, Any] = live_report()
+        map_experiment["captures"][0]["launchpadTiming"]["peakDrainMs"] = 14
+        map_comparison: dict[str, Any] = compare(map_baseline, summarize(map_experiment))
+        self.assertIn("Launchpad peakDrainMs (ms): 11 -> 14", render_comparison(map_comparison))
+        self.assertTrue(all(metric["change"] is None for metric in map_comparison["metrics"]
+                            if metric["name"].startswith("Launchpad")))
 
     def test_equal_rates_with_different_exposure_are_not_a_regression(self) -> None:
         """Twice the events in twice the observation window retains the rate."""

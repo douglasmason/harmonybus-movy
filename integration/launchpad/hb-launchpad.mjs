@@ -408,6 +408,34 @@ globalThis.overtakeParked=false;setFlag('hblaunchpad',0);surfaceInput.release(1)
 selectTrack(5);
 console.log('Launchpad lifecycle: all profiles cancel before busy retries, release controls/claims, keep fence identity and preserve other surfaces');
 
+// A native queue overflow cancels engine events, but cannot silence direct host notes.
+for (const profile of [1,2,3]) for (const count of [256,257]) {
+    const directPad=launchpadNote(profile,0), nativePad=launchpadNote(profile,1);
+    selectTrack(0);setFlag('hblaunchpad',profile);
+    tickLaunchpad(2870);tickLaunchpad(2880);tickLaunchpad(2890);
+    const start=midi.length;
+    onMidiMessageExternal([144,directPad,87]);
+    selectTrack(5);acknowledge=false;
+    for (let index=0;index<count;index++) {
+        onMidiMessageExternal(index%2===0 ? [144,nativePad,96] : [128,nativePad,0]);
+    }
+    assert.equal(flushLaunchpadInput(),false);
+    assert.equal(nativeWrites.at(-1)[0],count===256?'surface_events':'surface_release_source');
+    onMidiMessageExternal([160,directPad,34]);
+    onMidiMessageExternal([128,directPad,0]);
+    onMidiMessageExternal([144,directPad,0]);
+    assert.deepEqual(midi.slice(start),[[0,144,38,87],[0,160,38,34],[0,128,38,0]],
+        `profile ${profile}, ${count} events: direct pressure and a single release reach the original track`);
+    acknowledge=true;
+    if (count===257) {
+        onMidiMessageExternal([128,nativePad,0]);
+        assert(flushLaunchpadInput());
+        assert.equal(nativeWrites.at(-1)[0],'surface_release_source','the failed onset cannot leave a native owner');
+    }
+    setFlag('hblaunchpad',0);unloadLaunchpad();
+}
+console.log('Launchpad overflow: direct host notes retain their original owners across native cancellation');
+
 // A held note or top operation keeps its owner through the real mode selector.
 {
     const buttons=await import('../dist/esm/seq/router-buttons.js');
@@ -764,6 +792,81 @@ quickPoll(121010,0,0);quickPoll(121020,1,10);
 quickPoll(164030,1,12000);assert.equal(previewTest.stage,'error','live status without completion cannot claim a result');
 cancelPreviewTest();
 queueCpuDetail.page = 0;
+// Start Live Check from the hardware Audio page. No auto-play, tone or recording.
+{
+    const previousNow = Date.now;
+    let clock = 170000;
+    Date.now = () => clock;
+    globalThis.host_write_file = (path, content) => { quickFiles.set(path, content); return true; };
+    globalThis.host_read_file = path => quickFiles.get(path) ?? null;
+    const shiftClick = () => {
+        onMidiMessageInternal([176,MoveShift,127]); clickJog(); onMidiMessageInternal([176,MoveShift,0]);
+    };
+    const pollLive = (now, enabled, elapsed) => quickPoll(clock = now, enabled, elapsed, '0,0,0,0,0');
+    const startWrites = nativeWrites.length;
+    setFlag("hblaunchpad",2); tickLaunchpad(clock); tickLaunchpad(clock+10); tickLaunchpad(clock+20);
+    engine.status.play=0; seqState.playing=false; openCpuPage();
+    onMidiMessageInternal([176,MoveMainKnob,1]);
+    assert.equal(queueCpuDetail.page, 1);
+    shiftClick();
+    assert.equal(previewTest.stage, 'intro');
+    assert(previewTestLines()[0].startsWith('LIVE CHECK'));
+    renderCpuView(buildCpuPageVM());
+    clickJog();
+    assert.equal(previewTest.stage, 'settle');
+    pollLive(171000,0,0); pollLive(171010,1,10);
+    assert.equal(previewTest.stage, 'run');
+    renderCpuView(buildCpuPageVM());
+    const commands = nativeWrites.slice(startWrites).filter(([key])=>key==='cmd').flatMap(([,value])=>value.split(';'));
+    assert(commands.includes('lcapture'));
+    assert(!commands.some(value => ['play','stop','acapture','ocapture','icapture'].includes(value)));
+    clearCpuPage(); appState.currentView = 0;
+    engine.status.play=1; pollLive(172000,1,1000);
+    assert.equal(previewTest.stage, 'run', 'playback may start during Live Check');
+    const edge = (status,source=0) => surfaceInput.enqueue(source,
+        {track:5,status,note:11,pitch:48,value:status===128?0:88,shift:0,row:-1,full:0});
+    edge(144,1); edge(160); assert(surfaceInput.flush());
+    onMidiMessageExternal([144,11,99]); clock+=2; onMidiMessageExternal([160,11,75]); onMidiMessageExternal([128,11,0]);
+    acknowledge=false; clock+=3; assert(!surfaceInput.flush());
+    acknowledge=true; clock+=12; assert(surfaceInput.flush());
+    edge(144); surfaceInput.release(0); assert(surfaceInput.flush());
+    edge(144); clock--; assert(surfaceInput.flush()); // wall clock reversed
+    edge(128);
+    engine.status.play=0; pollLive(206010,0,35000);
+    assert.equal(previewTest.stage, 'results');
+    const liveReport=JSON.parse(quickFiles.get(previewTest.reportPath));
+    assert.equal(liveReport.mode,'live');
+    assert(!('tone' in liveReport.captures[0]));
+    assert.deepEqual(liveReport.captures[0].launchpadTiming,{
+        noteOns:3,noteOffs:2,completedBursts:1,cancelledBursts:2,incompleteFlushes:1,
+        pending:true,peakWaitMs:5,peakDrainMs:17,
+    });
+    assert(surfaceInput.flush()); assert.equal(surfaceInput.stopTiming(),undefined);
+    if (process.env.HB_LIVE_REPORT) (await import('node:fs')).writeFileSync(process.env.HB_LIVE_REPORT, JSON.stringify(liveReport));
+    pollLive(206500,0,35000);
+    openCpuPage();
+    assert.equal(previewTest.stage,'results','retain an unseen background result');
+    assert(previewTestLines().some(line => line.includes('WAIT 5MS') && line.includes('DRAIN 17MS')));
+    renderCpuView(buildCpuPageVM()); assert.equal(overflow,false);
+    clearCpuPage(); assert.equal(previewTest.stage,'idle','Back dismisses a seen live result');
+    openCpuPage(); onMidiMessageInternal([176,MoveMainKnob,1]); shiftClick(); clickJog();
+    pollLive(208000,0,0); pollLive(208010,1,10); pollLive(243020,0,35010);
+    assert(previewTestLines().includes('NO COMPLETE LP BURSTS'));
+    assert.equal(previewTest.captures[0].launchpadTiming.peakDrainMs,null);
+    clickJog(); clickJog(); pollLive(244030,0,0); pollLive(244040,1,10);
+    assert.equal(previewTest.stage,'run');
+    const savedCount=quickFiles.size;
+    clickJog();
+    assert.equal(previewTest.stage,'idle');
+    assert.equal(surfaceInput.stopTiming(),undefined);
+    assert.equal(quickFiles.size,savedCount,'cancel never saves a partial report');
+    clearCpuPage();
+    Date.now=previousNow;
+    setFlag("hblaunchpad",0); tickLaunchpad(clock);
+    globalThis.host_write_file=quickWrite; globalThis.host_read_file=quickRead;
+    engine.status.play=1; seqState.playing=true;
+    console.log('Live Check: real jog path, passive transport, retries, release, clock reversal, background results, idle and cancel pass');
+}
 console.log('Quick check: audio-page jog, Launchpad-off support, engine deadline acknowledgement, one frozen screen, failure/incomplete distinction and timeout pass');
 diagnosticPort.getParam=diagnosticGet;unloadLaunchpad();
 console.log('Guided preview test: real jog, timed A/B/C, fresh acknowledgements, stable photos, live input, both preview gates and restoration pass');

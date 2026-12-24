@@ -1,0 +1,37 @@
+--- a/src/app/tick.ts
++++ b/src/app/tick.ts
+@@ -19,7 +19,7 @@
+ import { tickFm1 } from '../surfaces/fm1.js';
+ import { gridActive, gridTouchPage, paintGrid, renderGrid } from '../seq/grid.js';
+ import { jointActive, paintJointPads, renderJoint } from '../seq/joint-play.js';
+-import { tickLaunchpad } from '../surfaces/launchpad.js';
++import { tickLaunchpad, tickLaunchpadInput } from '../surfaces/launchpad.js';
+ import { tickPreviewTest, previewTestVisible } from '../seq/preview-test.js';
+ import { sendPadLedFrame, melodicPadColorCache as chromaticCache } from '../seq/led-cache.js';
+ import { withHarmonyPadFrame } from '../keyboard/harmony-pads.js';
+@@ -415,8 +415,11 @@
+ let parameterKnobOwner=-1;
+ export function tick(): void {
+     perfProbeEnter();
+-    perfPhase('priority');
+     ledFrameReset();
++    perfPhase('fm1');tickFm1();
++    perfPhase('input');
++    const surfaceReady = tickLaunchpadInput();
++    perfPhase('priority');
+     const parameterOwner=paramPageActive()?appState.currentView:-1;
+     if(parameterOwner!==parameterKnobOwner){
+         parameterKnobOwner=parameterOwner;
+@@ -424,11 +427,10 @@
+     }
+     if(paintedModeRevision!==inputModeLedRevision){paintedModeRevision=inputModeLedRevision;invalidateLedCachesOnResume();padSweepPending=true;}
+     if(padSweepPending||chordActive()||scaleFindingActive())paintPriorityPads();
+-    perfPhase('fm1');tickFm1();
+     perfPhase('settings');tickSettings();
+     perfPhase('chords');tickChord();
+     perfPhase('field');tickCloudRemote();tickField();
+-    perfPhase('launchpad');tickLaunchpad();
++    perfPhase('launchpad');tickLaunchpad(Date.now(), surfaceReady);
+     perfPhase('preview');tickPreviewTest();
+     perfPhase('feedback');
+     tickBody();

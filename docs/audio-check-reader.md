@@ -25,7 +25,9 @@ python3 tools/audio-check/analyze.py "/path/to/launchpad-on.json" --baseline "/p
 
 The positional file is the **experiment**; `--baseline` is the reference. Neither
 file changes. JSON uses `movy-audio-check-comparison-v1` and retains both summaries
-alongside the comparison. Late/short intervals and over-budget callbacks are
+alongside the comparison. Use two live checks or two tone checks. The reader
+rejects mixed pairs because the tone changes the audio workload.
+Late/short intervals and over-budget callbacks are
 normalized by their own counts; late groups use recorded elapsed time. Changes
 are experiment minus baseline, in percentage points for percentages. Zero
 baseline events do not produce an infinite ratio. Missing or zero exposure stays
@@ -52,14 +54,20 @@ The comparison does not assign an audio-quality score or infer the cause of a ga
 
 ## Capture on the device
 
-Keep the affected set loaded and the queue playing. Open **Shift + Step 12** CPU,
-turn the jog to **Audio** (`AUDIO CLICK:CHECK`), then click twice to read the
-instructions and start the 35-second check. Back lets you play while it runs;
-return to CPU for the result. The check temporarily replaces Movy's local stereo
-output with its test tone while the processing workload continues. Native Move
-instruments may still sound. See [the tone check's scope](automatic-audio-check.md).
+Load the affected Set, open **CPU** with **Shift + Step 12**, then turn the jog
+to **Audio**. Choose the 35-second check that matches what you want to hear.
 
-After **LOG SAVED**, download `audio-check-*.json` from
+- **Live play** (hbclean.386 onward) — Hold **Shift** and click the jog, release
+  Shift, then click again to start. The check leaves transport and instrument
+  audio alone. Press **Back** and play the passage that usually causes trouble.
+  To measure Launchpad input, use a track routed through the Movy engine.
+- **Test tone** — Click the jog twice with Shift released. The tone temporarily
+  replaces Movy's local stereo output while the processing workload continues.
+  Native Move instruments may still sound. See [what the tone check covers](automatic-audio-check.md).
+
+Return to **CPU** for the result.
+
+Once the screen confirms the save, download `audio-check-*.json` from
 `/data/UserData/schwung/`. Keep the original report for review. If saving fails,
 photograph the results instead. Capture behavior and queue counters are described
 in [queue diagnostics](queue-diagnostics.md).
@@ -70,7 +78,8 @@ in [queue diagnostics](queue-diagnostics.md).
   hbclean.322 omit it, so `unknown` is expected. The reader cannot determine the
   installed build from the checkout, counters, or timestamp. New native builds
   use the candidate source version (or explicit build version), not a lagging installer pointer.
-- **Internal tone:** `matched`, `mismatch`, `incomplete`, or `unavailable`.
+- **Internal tone:** `disabled` during live play. Tone checks report
+  `matched`, `mismatch`, `incomplete`, or `unavailable`.
   Matched requires a completed tone, checked samples, and zero mismatches. This
   checks the internal test tone, not the user's instrument waveform, host mix,
   driver, DAC, or speakers.
@@ -89,6 +98,29 @@ in [queue diagnostics](queue-diagnostics.md).
   reader never sums tracks. Differing sequential track snapshots and owner
   changes are called out. Status strings and both original selected snapshots
   remain in the JSON summary.
+
+### Launchpad timing during live play
+
+Reports with `mode` set to `live` include `launchpadTiming`. Each burst begins
+with the first accepted Launchpad note-on or note-off and ends when the shared
+input queue empties. Several notes can share one burst. `noteOns` and `noteOffs`
+count accepted edges, including those in cancelled and pending bursts. The
+Move display combines cancelled and pending bursts under **CUT**.
+
+- `peakWaitMs` measures the longest wait for the first attempt to send queued
+  input. `peakDrainMs` measures the longest time from the first edge until the
+  queue empties, including retries and other controllers. These peaks can come
+  from different bursts. They cover only `completedBursts` and stay unavailable
+  when none finish. Zero means the events fell within the same millisecond.
+- `incompleteFlushes` counts attempts that left work queued. A batch can succeed
+  with more to send. `cancelledBursts` counts bursts interrupted by a Launchpad
+  release fence or a backwards clock jump. `pending` marks an unfinished burst.
+
+The clock starts inside Movy. It excludes direct MIDI, physical contact, USB
+arrival time and speaker output. Callback peaks and Launchpad peaks alone cannot
+show that the two happened together.
+
+### Conductor queue
 
 Queue counter changes are explicitly **conditional on the same loaded module
 lifetime**. Version 1 has no lifetime identifier, so a reload can go undetected

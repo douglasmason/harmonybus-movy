@@ -8,6 +8,14 @@ export function renderPreviewTest(): boolean {
     if (previewTest.quick) {
         if (['intro','results','error'].includes(previewTest.stage)) {
             previewTestLines().forEach((line,index) => fontPrint5x3(0,index===7?59:index*8,line.slice(0,32),1));
+            if (previewTest.live && previewTest.stage !== 'intro') previewTest.resultSeen = true;
+        } else if (previewTest.live) {
+            fontPrintBig(0,0,'LIVE CHECK',1);
+            fontPrintBig(0,18,previewTest.stage === 'run' ? previewTest.remaining + ' SECONDS' : 'PREPARING',1);
+            fontPrint5x3(0,36,'PLAY AS USUAL OR STAY IDLE',1);
+            fontPrint5x3(0,44,'AUDIO AND LAUNCHPAD TIMING',1);
+            fontPrint5x3(0,52,'SHIFT + STEP 12 TO RETURN',1);
+            fontPrint5x3(0,59,'CLICK:STOP BACK:KEEP RUNNING',1);
         } else {
             fontPrintBig(0,0,previewTest.thread ? pressurePhaseLabel() : previewTest.workers ? WORKER_LABELS[previewTest.pass] : previewTest.isolation ? ISOLATION_LABELS[previewTest.pass] : 'AUTO CHECK',1);
             fontPrintBig(0,18,previewTest.stage==='run'?previewTest.remaining+' SECONDS':'PREPARING',1);

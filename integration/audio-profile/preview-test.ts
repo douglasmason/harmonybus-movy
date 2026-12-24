@@ -8,15 +8,18 @@ import { portFor } from '../track/registry.js';
 import { TRACK_COUNT } from '../track/ref.js';
 import { keyboardState } from '../keyboard/state.js';
 import { safeWrite } from './persist-store.js';
+import { surfaceInput, type LaunchpadTiming } from '../surfaces/input.js';
 import { setMovePreviewFrozen, isMovePreviewFrozen } from '../keyboard/harmony-pads.js';
 import { launchpadAvailable, launchpadPreviewReady, launchpadPreviewFrozen, setLaunchpadPreviewFrozen, setLaunchpadIsolation, launchpadIsolationMetrics } from '../surfaces/launchpad.js';
 
 type Stage = 'idle' | 'intro' | 'starting' | 'settle' | 'arming' | 'run' | 'stop' | 'results' | 'error';
-type Capture = { audio: number[]; requests: string[]; seconds: number; idle?: ReturnType<typeof parseIdleProbe>; pressure?: ReturnType<typeof parsePressureTrace>; thread?: ReturnType<typeof parseThreadMetrics>; worker?: number[]; tone?: number[]; gapRequest?: string; surface?: ReturnType<typeof launchpadIsolationMetrics> };
+type Capture = { audio: number[]; requests: string[]; seconds: number; idle?: ReturnType<typeof parseIdleProbe>; pressure?: ReturnType<typeof parsePressureTrace>; thread?: ReturnType<typeof parseThreadMetrics>; worker?: number[]; tone?: number[]; gapRequest?: string; surface?: ReturnType<typeof launchpadIsolationMetrics>; launchpadTiming?: LaunchpadTiming };
 export const previewTest = {
     stage: 'idle' as Stage, pass: 0, photo: 0, remaining: 20, error: '',
     captures: [] as Capture[],
     quick: true,
+    live: false,
+    resultSeen: false,
     isolation: false,
     workers: false,
     thread: false,
@@ -103,6 +106,7 @@ function queueSnapshot(): QueueSnapshot[] {
 function saveQuickReport(): void {
     const path = '/data/UserData/schwung/audio-check-' + Date.now() + '.json';
     const report = { format: 'movy-audio-check-v1', capturedAt: new Date().toISOString(),
+        mode: previewTest.live ? 'live' : undefined,
         engineBuild: setupBefore?.engineBuild || null, setupBefore, setupAfter: quickSetup(),
         complete: true, captures: previewTest.captures, queueBefore, queueAfter: queueSnapshot(),
         limitations: ['Queue counters and peaks are cumulative for the loaded HarmonyBus module, not reset by this check',
@@ -114,7 +118,9 @@ function saveQuickReport(): void {
             'lateChanges counts activations more than one 96-PPQN tick after their beat deadline; a stalled beat clock can hide wall-time delay',
             'recoveries counts requests to restore missing live selection; it does not identify why a voice was lost',
             'null diagnostics means unsupported or unavailable, not zero activity',
-            'This existing check adds a test tone; PCM checks internal tone, not host/DAC output; late callbacks are not crackle counts'],
+            previewTest.live
+                ? 'Live check uses normal audio. Launchpad timing covers the first queued native edge to the first flush attempt and to shared queue drain. Physical onset and audible crackles are unmeasured.'
+                : 'This existing check adds a test tone; PCM checks internal tone, not host/DAC output; late callbacks are not crackle counts'],
     };
     previewTest.reportPath = safeWrite(path, JSON.stringify(report, null, 2)) ? path : '';
 }
@@ -176,9 +182,14 @@ function saveWorkerReport(error = ''): void {
     };
     previewTest.reportPath = safeWrite(path, JSON.stringify(report, null, 2)) ? path : '';
 }
-export function keepQuickCapture(): boolean { return previewTest.quick && !['idle','intro','error'].includes(previewTest.stage); }
+export function keepQuickCapture(): boolean {
+    // A live check can finish in the background. Show its result once, then let Back dismiss it.
+    if (previewTest.live && (previewTest.stage === 'results' || previewTest.stage === 'error')) return !previewTest.resultSeen;
+    return previewTest.quick && !['idle','intro','error'].includes(previewTest.stage);
+}
 export function previewTestVisible(): boolean { return previewTest.stage !== 'idle'; }
 function restore(): void {
+    surfaceInput.stopTiming();
     setLaunchpadIsolation(null);
     setMovePreviewFrozen(false);
     setLaunchpadPreviewFrozen(false);
@@ -191,12 +202,14 @@ export function cancelPreviewTest(): void {
     previewTest.stage = 'idle'; previewTest.captures = []; previewTest.photo = 0;
 }
 /** One physical jog click advances instructions/results; running ignores clicks. */
-export function clickPreviewTest(now = Date.now(), compare = false, isolation = false, workers = false, thread = false): void {
+export function clickPreviewTest(now = Date.now(), mode: boolean | 'live' = false, isolation = false, workers = false, thread = false): void {
     if (previewTest.stage === 'idle' || previewTest.stage === 'error') {
+        previewTest.live = mode === 'live' || (previewTest.stage === 'error' && previewTest.live);
+        const compare = mode === true && !previewTest.live;
         previewTest.quick = !compare;
-        previewTest.thread = !compare && thread;
-        previewTest.workers = !compare && workers && !thread;
-        previewTest.isolation = !compare && isolation && !workers && !thread;
+        previewTest.thread = !previewTest.live && !compare && thread;
+        previewTest.workers = !previewTest.live && !compare && workers && !thread;
+        previewTest.isolation = !previewTest.live && !compare && isolation && !workers && !thread;
         previewTest.error = ''; enter('intro', now); return;
     }
     if (previewTest.stage === 'results') {
@@ -209,15 +222,16 @@ export function clickPreviewTest(now = Date.now(), compare = false, isolation = 
     if (seqState.recording || seqState.countingIn) { fail('STOP RECORDING FIRST', now); return; }
     if (!previewTest.quick && !launchpadPreviewReady()) { fail('ENABLE LAUNCHPAD FIRST', now); return; }
     previewTest.pass = 0; appliedPass = 0; previewTest.captures = []; previewTest.photo = 0; previewTest.reportPath = '';
+    previewTest.resultSeen = false;
     queueBefore = []; setupBefore = null;
     if (previewTest.workers || previewTest.thread) {
         workerSetup = { launchpad: flagValue('hblaunchpad'), host: flagValue('chtracks'),
             setHost: flagValue('chtrackset'), harmonyBus: portFor(appState.activeTrack.index).getParam('midi_fx1:version') || 'unknown' };
     }
-    context = previewTest.quick && !previewTest.isolation && !previewTest.workers && !previewTest.thread ? currentSetUuid() : contextKey(); lastSeenStatus = statusSeq(); lastStatusAt = now;
+    context = normalQuickCheck() ? currentSetUuid() : contextKey(); lastSeenStatus = statusSeq(); lastStatusAt = now;
     setMovePreviewFrozen(false); setLaunchpadPreviewFrozen(false); seqCmd('aprof_off');
     if (previewTest.isolation) setLaunchpadIsolation('off');
-    startedTransport = !previewTest.thread && !seqState.playing; transportSet = currentSetUuid();
+    startedTransport = !previewTest.live && !previewTest.thread && !seqState.playing; transportSet = currentSetUuid();
     if (previewTest.thread && seqState.playing) command('stop', 'starting', now);
     else if (startedTransport) command('play', 'starting', now);
     else enter('settle', now);
@@ -228,7 +242,8 @@ export function tickPreviewTest(now = Date.now()): void {
     if (appState.currentView !== VIEW_CPU && !keepQuickCapture()) { cancelPreviewTest(); return; }
     if (['intro', 'results', 'error'].includes(previewTest.stage)) return;
     if (!sessionReady() || !engineReady() || seqState.recording || seqState.countingIn ||
-        (previewTest.stage !== 'starting' && (previewTest.thread ? seqState.playing : !seqState.playing)) || (previewTest.quick && !previewTest.isolation && !previewTest.workers && !previewTest.thread ? currentSetUuid() : contextKey()) !== context ||
+        (!previewTest.live && previewTest.stage !== 'starting' && (previewTest.thread ? seqState.playing : !seqState.playing)) ||
+        (normalQuickCheck() ? currentSetUuid() : contextKey()) !== context ||
         (!previewTest.quick && !launchpadAvailable()) || launchpadPreviewFrozen() !== (appliedPass > 0) ||
         isMovePreviewFrozen() !== (appliedPass === 2)) {
         fail('PLAY OR SETUP CHANGED', now); return;
@@ -253,12 +268,13 @@ export function tickPreviewTest(now = Date.now()): void {
     } else if (previewTest.stage === 'settle') {
         if (now - enteredAt >= SETTLE_MS && audio[0] === 0 && requests[0] === '0') {
             if (normalQuickCheck()) { queueBefore = queueSnapshot(); setupBefore = quickSetup(); }
-            command(previewTest.thread ? 'icapture' : previewTest.workers ? (previewTest.pass === 1 ? 'wserial' : 'wparallel') : previewTest.quick ? 'acapture' : 'aprof_on', 'arming', now);
+            command(previewTest.live ? 'lcapture' : previewTest.thread ? 'icapture' : previewTest.workers ? (previewTest.pass === 1 ? 'wserial' : 'wparallel') : previewTest.quick ? 'acapture' : 'aprof_on', 'arming', now);
         }
         else if (now - enteredAt > TIMEOUT_MS) fail('METER RESET TIMED OUT', now);
     } else if (previewTest.stage === 'arming') {
         if (fresh && audio.length >= (previewTest.quick ? 36 : 29) && requests.length >= 9 && audio[0] === 1 && requests[0] === '1' && (!previewTest.thread || (seqState.cpuThread.startsWith('1;') && seqState.cpuThread.split(';').length === 10 && seqState.cpuIdle.startsWith('1,0;'))) && (!previewTest.workers || (seqState.workerBuild !== '' && seqState.cpuWorker.split(',')[0] === '1'))) {
             // Arm first, then change the workload. Never discard the transition.
+            if (previewTest.live) surfaceInput.startTiming();
             appliedPass = previewTest.isolation || previewTest.workers || previewTest.thread ? 0 : previewTest.pass;
             setLaunchpadPreviewFrozen(appliedPass > 0);
             setMovePreviewFrozen(appliedPass === 2);
@@ -275,7 +291,8 @@ export function tickPreviewTest(now = Date.now()): void {
                     thread: previewTest.thread ? parseThreadMetrics() : undefined,
                     idle: previewTest.thread ? parseIdleProbe() : undefined,
                     worker: previewTest.workers ? seqState.cpuWorker.split(',').map(Number) : undefined,
-                    tone: seqState.cpuTone.split(',').map(Number), gapRequest: seqState.cpuProfile.split(',')[34],
+                    launchpadTiming: previewTest.live ? surfaceInput.stopTiming() : undefined,
+                    tone: previewTest.live ? undefined : seqState.cpuTone.split(',').map(Number), gapRequest: seqState.cpuProfile.split(',')[34],
                     surface: previewTest.isolation ? launchpadIsolationMetrics() : undefined });
                 seqCmd('cpulog');
                 if (previewTest.workers && previewTest.pass < 2) {
@@ -315,6 +332,23 @@ function compactKey(key: string): string {
 }
 /** Static instruction/photo lines; the renderer owns the large running display. */
 export function previewTestLines(): string[] {
+    if (previewTest.live && previewTest.stage === 'intro') return [
+        'LIVE CHECK - 35 SECONDS', 'PLAY AS USUAL OR STAY IDLE', 'NO TONE OR AUDIO RECORDING',
+        'PLAYBACK STAYS IN YOUR CONTROL', 'BACK TO PLAY WHILE IT RUNS', 'RETURN VIA SHIFT + STEP 12',
+        'SAVES TIMING TO AUDIO-CHECK', 'CLICK:START  BACK:CANCEL'];
+    if (previewTest.live && previewTest.stage === 'results') {
+        const { audio, launchpadTiming: timing } = previewTest.captures[0];
+        return ['LIVE CHECK - CALLBACKS',
+            'GAP ' + audio[24] + 'US  LATE ' + audio[23],
+            'WORK ' + audio[4] + 'US  OVER ' + audio[2],
+            timing?.completedBursts ? 'LP WAIT ' + timing.peakWaitMs + 'MS  DRAIN ' + timing.peakDrainMs + 'MS' : 'NO COMPLETE LP BURSTS',
+            'LP BURSTS ' + (timing?.completedBursts ?? 0) + '  CUT ' + ((timing?.cancelledBursts ?? 0) + Number(!!timing?.pending)),
+            'SHARED QUEUE TO ENGINE',
+            previewTest.reportPath ? 'SAVED: AUDIO-CHECK-*.JSON' : 'SAVE FAILED - PHOTO THIS',
+            'CLICK:REPEAT  BACK:EXIT'];
+    }
+    if (previewTest.live && previewTest.stage === 'error') return [
+        'LIVE CHECK NOT COMPLETED', previewTest.error, 'NO TIMING REPORT SAVED', '', '', '', '', 'CLICK:RETRY  BACK:EXIT'];
     if (previewTest.thread && previewTest.stage === 'intro') return [
         'IDLE AUDIO CHECK - 65 SECONDS', 'HANDS OFF FOR THE WHOLE TEST', 'PLAYBACK STOPS AUTOMATICALLY',
         'NORMAL / TONE ONLY / NORMAL', 'KEEP TRACK AND SETTINGS FIXED', 'PLAYBACK WILL STAY STOPPED',

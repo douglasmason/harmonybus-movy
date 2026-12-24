@@ -44,8 +44,10 @@ const visited = new Set<number>();
 /** Shared queue retains source-local cancellation and engine-owned note identity. */
 export function flushLaunchpadInput(): boolean { return surfaceInput.flush(); }
 function queueInput(status: number, note: number, value: number, owner: Owner, shift = 0, row = -1): void {
-    if (!surfaceInput.enqueue(0, { track: owner.track, status, note, pitch: owner.pitch,
-        value, shift, row, full: Number(seqState.fullVelocity) })) held.clear();
+    if (surfaceInput.enqueue(0, { track: owner.track, status, note, pitch: owner.pitch,
+        value, shift, row, full: Number(seqState.fullVelocity) })) return;
+    // Overflow cancels native notes only. Direct MIDI notes still need their physical releases.
+    for (const [index, pending] of held) if (pending.engine) held.delete(index);
 }
 let frameReady = false, sampleBank = 0;
 const pendingViews: (HarmonySnapshot | null)[] = [null, null];
@@ -287,18 +289,37 @@ function padSurface(): 'cloud' | 'field' | 'grid' | 'keyboard' {
     return gridActive() ? 'grid' : 'keyboard';
 }
 
-/** One RGB SysEx per visual frame; legacy hardware retains its message limit.
- * Failed queue writes keep the entire frame pending for a bounded retry. */
-export function tickLaunchpad(now = Date.now()): void {
-    const next = (globalThis.overtakeParked === true ? 0 : isolation ? isolation === 'off' ? 0 : 2 : flagValue('hblaunchpad')) as LaunchpadModel | 0;
+function requestedModel(): LaunchpadModel | 0 {
+    if (globalThis.overtakeParked === true || isolation === 'off') return 0;
+    return isolation ? 2 : flagValue('hblaunchpad') as LaunchpadModel | 0;
+}
+
+/** Process source changes before draining queued notes, even with Launchpad off. */
+function drainSurfaceInput(): boolean {
+    const next = requestedModel();
+    if (next === model) return flushLaunchpadInput();
     // A busy note retry must not postpone cancellation or replay old onsets.
     // Unload already attempts the shared drain: do not spend a second wait here.
-    let inputReady: boolean;
-    if (next !== model) { inputReady = unloadLaunchpad(); if (next) configure(next); }
-    else inputReady = flushLaunchpadInput();
-    if (!inputReady) return;
-    if (!configured || globalThis.overtakeParked === true) return;
-    if (isolation === 'route') return;
+    const drained = unloadLaunchpad();
+    if (next) configure(next);
+    return drained;
+}
+
+/** Give pending MIDI priority. An idle queue leaves this tick's one drain for
+ * remote Harp actions collected later in the frame. */
+export function tickLaunchpadInput(): boolean | undefined {
+    return surfaceInput.hasPending() ? drainSurfaceInput() : undefined;
+}
+
+/** One RGB SysEx per visual frame; legacy hardware retains its message limit.
+ * Failed queue writes keep the entire frame pending for a bounded retry. */
+export function tickLaunchpad(now = Date.now(), inputReady?: boolean): void {
+    // Standalone callers and ticks with no early work drain here. Never retry
+    // a refused batch twice or give a second batch its own wait this tick.
+    if (!(inputReady ?? drainSurfaceInput())) return;
+    // Defer feedback if the remote poll just queued a release or settings
+    // changed between the input and feedback phases.
+    if (!configured || surfaceInput.hasPending() || requestedModel() !== model || isolation === 'route') return;
     if (initialization.length) {
         if (send(initialization[0])) initialization.shift();
         return;
