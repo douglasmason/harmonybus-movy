@@ -34,22 +34,27 @@ import { schwungPageFor } from '../renderer/schwung-grid.js';
 import { beginSurfaceControl, toggleSurfaceLatch, surfaceControlLights } from './controls.js';
 import type { Release, ControlLight } from './controls.js';
 
-type Owner = { track: number; pitch: number; engine: boolean };
+// A host flip replaces the track registry. Keep the original direct port
+// until finger-up. The engine already remembers ownership for queued pads.
+type Owner = { track: number; pitch: number; directPort: ReturnType<typeof portFor> | null };
 type Bank = { cells: SurfaceCell[]; view: HarmonySnapshot | null; payload: string };
 const held = new Map<number, Owner>();
 const controls = new Map<number, Release | null>();
 let modifier = false;
-let controlLights: ControlLight[] = [];
-const visited = new Set<number>();
+let controlLights: ControlLight[] | null = null;
+// Tracks 1–4 can point to two different destinations within the same Set.
+const visited = new Map<string, ReturnType<typeof portFor>>();
+let destination = '';
 /** Shared queue retains source-local cancellation and engine-owned note identity. */
 export function flushLaunchpadInput(): boolean { return surfaceInput.flush(); }
 function queueInput(status: number, note: number, value: number, owner: Owner, shift = 0, row = -1): void {
     if (surfaceInput.enqueue(0, { track: owner.track, status, note, pitch: owner.pitch,
         value, shift, row, full: Number(seqState.fullVelocity) })) return;
     // Overflow cancels native notes only. Direct MIDI notes still need their physical releases.
-    for (const [index, pending] of held) if (pending.engine) held.delete(index);
+    for (const [index, pending] of held) if (!pending.directPort) held.delete(index);
 }
 let frameReady = false, sampleBank = 0;
+let approachEnabled = false;
 const pendingViews: (HarmonySnapshot | null)[] = [null, null];
 const banks: Bank[] = [0, 1].map(() => ({ cells: [], view: null, payload: '' }));
 let model: LaunchpadModel | 0 = 0, configured = false, track = -1;
@@ -98,10 +103,6 @@ export function launchpadPreviewReady(): boolean {
     return launchpadAvailable() && frameReady && initialization.length === 0;
 }
 let profile: (typeof LAUNCHPAD_PROFILES)[LaunchpadModel] = LAUNCHPAD_PROFILES[1];
-function currentLayoutSignature(): string {
-    const selected=appState.activeTrack.index;
-    return [selected, keyboardState.mode, keyboardState.layout, keyboardState.scale, baseNoteFor(selected)].join(':');
-}
 
 function send(packets: number[]): boolean {
     const accepted = typeof move_midi_external_send === 'function' && move_midi_external_send(packets) === true;
@@ -109,14 +110,22 @@ function send(packets: number[]): boolean {
     return accepted;
 }
 
+function hasDirectAlias(port: ReturnType<typeof portFor>, pitch: number): boolean {
+    // A round trip between hosts can recreate the same physical port.
+    for (const other of held.values()) {
+        if (other.track === port.track.index && other.pitch === pitch &&
+            other.directPort?.track.kind === port.track.kind) return true;
+    }
+    return false;
+}
+
 function release(index: number): void {
     const owner = held.get(index);
     if (!owner) return;
     held.delete(index);
     // Aliases in inline/piano layouts keep the note until their last physical release.
-    if ([...held.values()].some(other => other.track === owner.track && other.pitch === owner.pitch)) return;
-    if (owner.engine) return;
-    portFor(owner.track).sendMidi(0x80, owner.pitch, 0);
+    if (!owner.directPort || hasDirectAlias(owner.directPort, owner.pitch)) return;
+    owner.directPort.sendMidi(0x80, owner.pitch, 0);
     seqCmd(`nof ${owner.track} ${owner.pitch}`);
 }
 
@@ -137,7 +146,7 @@ function resetLaunchpadLayout(): void {
     visited.clear();
     track = -1; layoutSignature = ''; sampledAt = -Infinity;
     frameReady = false; sampleBank = 0; pendingViews.fill(null);
-    controlLights = [];
+    destination = ''; controlLights = null; approachEnabled = false;
     banks.forEach(bank => { bank.cells = []; bank.view = null; bank.payload = ''; });
 }
 
@@ -153,7 +162,7 @@ export function resetLaunchpadForSet(): void {
 export function unloadLaunchpad(): boolean {
     setLaunchpadPreviewFrozen(false);
     const inputReady = releaseLaunchpad();
-    for (const ownerTrack of visited) portFor(ownerTrack).setParam('midi_fx1:surface_enabled', '0');
+    for (const port of visited.values()) port.setParam('midi_fx1:surface_enabled', '0');
     resetLaunchpadLayout();
     if (configured) {
         claimChannel(0, 0, -1);
@@ -184,14 +193,17 @@ function configure(next: LaunchpadModel): boolean {
     return true;
 }
 
-function sample(now: number): void {
-    if (!configured || !sessionReady() || !engineReady()) return;
+/** Build the selected keyboard locally. A first press never needs knob metadata. */
+function ensureLayout(now?: number): void {
     const selected = appState.activeTrack.index;
-    const signature = currentLayoutSignature();
+    const route = portFor(selected).track.kind + ':' + selected;
+    const signature = [route, keyboardState.mode, keyboardState.layout, keyboardState.scale, baseNoteFor(selected)].join(':');
     if (signature !== layoutSignature) {
         // A frozen display can retain instance-wide approach capability while
         // the normal key/scale mapping changes during recorded modulation.
-        const retainView = previewFrozen && selected === track;
+        const retainView = previewFrozen && route === destination;
+        if (!retainView) { controlLights = null; approachEnabled = false; }
+        destination = route;
         layoutSignature = signature; track = selected; sampledAt = -Infinity;
         const notes = buildPadMap(keyboardState.mode, keyboardState.layout, keyboardState.scale, baseNoteFor(track), 8,
             surfaceFirstRow(keyboardState.layout));
@@ -201,16 +213,28 @@ function sample(now: number): void {
             if (!retainView) banks[bank].view = null;
             banks[bank].payload = '';
         }
-        ledCache.fill(-1); frameReady = retainView && frameReady; pendingViews.fill(null); sampleBank = 0; recoverAt=now+1000;
+        ledCache.fill(-1); frameReady = retainView && frameReady; pendingViews.fill(null); sampleBank = 0;
+        recoverAt = (now ?? Date.now()) + 1000;
     }
+}
+
+function sample(now: number): void {
+    if (!configured || !sessionReady() || !engineReady()) return;
+    ensureLayout(now);
     if (previewFrozen || now - sampledAt < 50) return;
+    if (sampleBank === 0 || !controlLights) {
+        const page = schwungPageFor(track, 'midi_fx1');
+        controlLights = page.ready && page.moduleId === 'harmonybus' ? surfaceControlLights(page) : [];
+    }
+    readPreviewBank(now);
+}
+
+function readPreviewBank(now: number): void {
     sampledAt = now;
-    const page = schwungPageFor(track, 'midi_fx1');
-    if(sampleBank===0)controlLights = page.ready && page.moduleId === 'harmonybus' ? surfaceControlLights(page) : [];
     const port = portFor(track);
-    if (!visited.has(track)) {
+    if (!visited.has(destination)) {
         if (port.setParam('midi_fx1:surface_enabled', '1') === false) return;
-        visited.add(track);
+        visited.set(destination, port);
     }
     // One native preview per poll: each bank updates at 10 Hz, with no
     // two-bank burst on the audio thread. MIDI input is never throttled.
@@ -235,9 +259,12 @@ function sample(now: number): void {
         if(!view&&now>=recoverAt){
             // A restored/replaced HB instance may have lost runtime geometry.
             // Re-establish it with a bounded one-second recovery backoff.
-            banks.forEach(entry=>{entry.payload='';});visited.delete(track);recoverAt=now+1000;
+            banks.forEach(entry=>{entry.payload='';});visited.delete(destination);recoverAt=now+1000;
         }
         if (view) {
+            // Permission belongs to the instrument, even while the other half
+            // of the display still shows the previous frame.
+            approachEnabled = view.pianoApproach === true;
             pendingViews[bank] = view;
             if (pendingViews[0] && pendingViews[1]) {
                 // Both halves must describe the same harmony/key context.
@@ -245,7 +272,7 @@ function sample(now: number): void {
                 const signatureFor = (snapshot: HarmonySnapshot): string => JSON.stringify([
                     snapshot.current, snapshot.effective, snapshot.lookahead, snapshot.scale, snapshot.footer,
                     snapshot.input, snapshot.ready, snapshot.effectiveColor, snapshot.playColor, snapshot.bothColor, snapshot.tonicColor,
-                    snapshot.settings, snapshot.globalScale, snapshot.tonic, snapshot.fullLookahead]);
+                    snapshot.settings, snapshot.globalScale, snapshot.tonic, snapshot.fullLookahead, snapshot.pianoApproach]);
                 if (signatureFor(pendingViews[0]) === signatureFor(pendingViews[1])) {
                     banks[0].view = pendingViews[0]; banks[1].view = pendingViews[1];
                     pendingViews.fill(null); frameReady = true;
@@ -352,7 +379,7 @@ export function tickLaunchpad(now = Date.now(), inputReady?: boolean): void {
     const track = appState.activeTrack.index;
     const motifKeys = motifEditorFor(track) ? schwungPageFor(track, 'midi_fx1').ctl?.page?.keys : null;
     for (let slot = 0; slot < 8; slot++) {
-        const light = controlLights[slot] ?? { base: 0, color: 0, animation: 0 };
+        const light = controlLights?.[slot] ?? { base: 0, color: 0, animation: 0 };
         const phraseControl = slot === 0 && recentPhraseControlActive() || motifKeys?.[slot] === 'motif_recent';
         const color = slot === 6 && fieldXYAvailable() ? (fieldXYActive() ? 119 : 32) :
             phraseControl ? 123 : light.animation ? light.color : light.base;
@@ -393,9 +420,9 @@ export function tickLaunchpad(now = Date.now(), inputReady?: boolean): void {
 }
 
 function finishPlayingPad(index: number, note: number, owner: Owner): void {
-    if (owner.engine) queueInput(128, note, 0, owner);
+    if (!owner.directPort) queueInput(128, note, 0, owner);
     release(index);
-    if (!owner.engine && engineReady()) seqCmdFlush();
+    if (owner.directPort && engineReady()) seqCmdFlush();
 }
 
 /** Releases retain the press owner across track, page and performance-mode changes. */
@@ -470,9 +497,9 @@ export function onMidiMessageExternal(data: number[]): void {
     // Zero pressure is a valid pressure report, not a release.
     if (previous && !down) {
         if (type !== 160) finishPlayingPad(index, note, previous);
-        else if (previous.engine) queueInput(160, note, value, previous);
+        else if (!previous.directPort) queueInput(160, note, value, previous);
         else {
-            portFor(previous.track).sendMidi(160, previous.pitch, value);
+            previous.directPort.sendMidi(160, previous.pitch, value);
             seqCmd(`npr ${previous.track} ${previous.pitch} ${value}`); seqCmdFlush();
         }
         return;
@@ -498,29 +525,31 @@ export function onMidiMessageExternal(data: number[]): void {
         return;
     }
     if (!down || !sessionReady() || !engineReady()) return;
-    // Steady-state input must not wait on display reads. Only a layout/track
-    // change needs to establish geometry before the first note.
-    if(currentLayoutSignature()!==layoutSignature)sample(Date.now());
+    ensureLayout();
     const bank = banks[index >> 5], cell = bank.cells[index % 32];
-    // Ordinary notes need geometry only. Approach capability is instance-wide,
-    // so input need not wait for both display banks to complete.
-    const inputView = pendingViews[index >> 5] ?? bank.view ?? pendingViews[1 - (index >> 5)];
-    if (!cell || (cell.pitch < 0 && (cell.target < 0 || !inputView?.pianoApproach))) return;
-    const engine = chainInstance(track) >= 0 && typeof host_module_set_param_blocking === 'function';
+    if (!cell) return;
+    if (cell.pitch < 0) {
+        if (cell.target < 0) return;
+        // A cold approach key needs native permission before it can be recorded.
+        // Let either bank answer, including when a normal pad was pressed first.
+        if (!previewFrozen && sampledAt === -Infinity && !bank.view) readPreviewBank(Date.now());
+        if (!approachEnabled) return;
+    }
+    const directPort = chainInstance(track) >= 0 && typeof host_module_set_param_blocking === 'function' ? null : portFor(track);
     // Native repeats close the old address in the processor. A switch to
     // direct MIDI bypasses it, so queue the old native note-off explicitly.
-    if (previous?.engine && !engine) finishPlayingPad(index, note, previous);
+    if (previous && !previous.directPort && directPort) finishPlayingPad(index, note, previous);
     else release(index);
     const pitch = cell.target >= 0 ? pianoApproachIdentity(cell.target, cell.row) : cell.pitch;
-    const port = portFor(track), velocity = seqState.fullVelocity ? 127 : value;
-    const alias = [...held.values()].some(owner => owner.track === track && owner.pitch === pitch);
-    const owner = { track, pitch, engine };
+    const velocity = seqState.fullVelocity ? 127 : value;
+    const alias = directPort && hasDirectAlias(directPort, pitch);
+    const owner = { track, pitch, directPort };
     held.set(index, owner);
-    if (owner.engine) queueInput(144, note, velocity, owner, cell.target >= 0 ? cell.target - pitch : 0,
+    if (!directPort) queueInput(144, note, velocity, owner, cell.target >= 0 ? cell.target - pitch : 0,
         cell.target >= 0 ? cell.row ? cell.row - 1 : 3 : -1);
-    if (!alias && !owner.engine) {
-        if (cell.target >= 0) port.setParam('midi_fx1:hb_movy_input_approach', `${pitch},${cell.target - pitch},${cell.row ? cell.row - 1 : 3}`);
-        port.sendMidi(144, pitch, velocity);
+    else if (!alias) {
+        if (cell.target >= 0) directPort.setParam('midi_fx1:hb_movy_input_approach', `${pitch},${cell.target - pitch},${cell.row ? cell.row - 1 : 3}`);
+        directPort.sendMidi(144, pitch, velocity);
         seqCmd(`non ${track} ${pitch} ${velocity}`); seqCmdFlush();
     }
 }

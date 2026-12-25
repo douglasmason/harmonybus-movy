@@ -25,6 +25,10 @@ Launchpad X preserves note velocity and polyphonic pressure, including pressure 
 
 ## Held notes and mode changes
 
+After a track or layout change, ordinary notes use the local keyboard map before the lights refresh. Approach pads wait for HarmonyBus to confirm that the destination supports them. The first approach press may request a preview if the new instrument has yet to report its capabilities.
+
+Switching Tracks 1–4 between Schwung and Movy keeps pressure and release with the instrument that received the press. New presses use the newly selected host. If you hold two pads for one pitch on the same instrument, the last release ends the note.
+
 When you hold a keyboard note and switch to Grid Sequencer or Cloud, pressure and release still reach the original track and pitch. Releasing the key cannot toggle a Grid cell. If a release was lost, a fresh press in Grid or Cloud stops the old note before starting the new gesture. A held top-row operation also receives its own release. Field Play continues to cancel held notes on entry.
 
 Switching or reloading a Set clears pending Launchpad presses and rebuilds both halves of the keyboard, even if the selected track and layout stay the same. When Move gives the current Set its permanent ID, held notes continue. Changing the controller profile cancels pending Launchpad Grid edits and preserves edits held on Move.

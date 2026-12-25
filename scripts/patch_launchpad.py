@@ -73,13 +73,23 @@ export function withSurfacePreview<T>(track: number, view: HarmonySnapshot, prev
     source = replace_once(source, "export function pianoApproachTarget(track: number, index: number): number {", "export function pianoApproachTarget(track: number, index: number): number {\n    if (surfacePreview) return surfacePreview.targets[index] ?? -1;")
     source = replace_once(source, "return keyboardState.layout===3?index>>3:0;", "return surfacePreview ? surfacePreview.rows[index] ?? 0 : keyboardState.layout===3?index>>3:0;")
     source = replace_once(source, "function padRowBrightness(index:number,track:number):number{", "function padRowBrightness(index:number,track:number):number{\n    if(surfacePreview)return surfacePreview.targets[index]>=0?1/3:1;")
+    # The same track can move between hosts without changing its notes. An
+    # unrelated registry rebuild can replace the port for an unchanged host.
+    source = replace_once(source, "    polledAt = now;\n    const port = portFor(track);\n    const trails=",
+                          "    polledAt = now;\n    const trails=")
+    source = replace_once(source, "    if (track !== watchedTrack) { watchedTrack = track;", """    const port = portFor(track);
+    if (track !== watchedTrack || watchedHost !== port.track.kind) {
+        watchedHost = port.track.kind;
+        watchedTrack = track;""")
     source = replace_once(source, "let requestedPads: number[] = [];", """let requestedPads: number[] = [];
+let watchedHost: ReturnType<typeof portFor>['track']['kind'] | undefined;
 // Share only a successfully acquired, exact-geometry Move snapshot. This is
 // bounded by Move's existing 50 ms polling period; no native state is cached.
 let sharedMoveView: { track: number; set: string; geometry: string; at: number; view: HarmonySnapshot } | null = null;
 export function matchingMovePreview(track: number, geometry: string, now: number): HarmonySnapshot | null {
     const cached = sharedMoveView;
-    return !movePreviewFrozen && cached && cached.track === track && cached.set === currentSetUuid() &&
+    return !movePreviewFrozen && cached && cached.track === track && watchedHost === portFor(track).track.kind &&
+        cached.set === currentSetUuid() &&
         cached.geometry === geometry && now >= cached.at && now - cached.at < 50 ? cached.view : null;
 }""")
     source = replace_once(source, "    const raw = port.getParam('midi_fx1:pad_view');", """    sharedMoveView = null;
