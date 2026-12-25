@@ -8,10 +8,13 @@ const { setFlag } = await import('../dist/esm/seq/flags.js');
 const { schwungPageFor, schwungGridReload } = await import('../dist/esm/renderer/schwung-grid.js');
 const module = JSON.parse(readFileSync(process.env.HB_MODULE,'utf8'));
 const writes=[];
+const contractKeys=['midi_fx1_module','midi_fx1:ui_hierarchy','midi_fx1:chain_params'];
 function prepare(port, fallback, label) {
+    const reads=[];
     const parameters=module.capabilities.chain_params.map(parameter=>fallback?
         {...parameter,type:parameter.type==='string'?'float':parameter.type,options_as_string:false}:parameter);
     port.getParam=key=>{
+        if(contractKeys.includes(key))reads.push(key);
         if(key==='midi_fx1_module')return 'harmonybus';
         if(key.endsWith(':ui_hierarchy'))return JSON.stringify(module.capabilities.ui_hierarchy);
         if(key.endsWith(':chain_params'))return JSON.stringify(parameters);
@@ -20,6 +23,7 @@ function prepare(port, fallback, label) {
         return parameter?String(parameter.default??parameter.options?.[0]??'0'):'';
     };
     port.setParam=(key,value)=>{writes.push([label,key,value]);return true;};
+    return reads;
 }
 setFlag('hbsteprow',0);
 setHostMode(0);resetPorts();schwungGridReload();
@@ -28,7 +32,8 @@ const openingPage=schwungPageFor(2,'midi_fx1');
 assert.equal(openingPage.ctl.metaAt(0).type,'float');
 // Set loading resolves the real host after the selected track has already drawn.
 setHostMode(1);
-const currentPort=portFor(2);assert.notEqual(currentPort,openingPort);prepare(currentPort,false,'movy');
+const currentPort=portFor(2);assert.notEqual(currentPort,openingPort);
+const reads=prepare(currentPort,false,'movy');
 const recovered=schwungPageFor(2,'midi_fx1');
 assert.notEqual(recovered,openingPage,'Opening editor must abandon its captured old-host port');
 assert.equal(recovered.ctl.metaAt(0).type,'string');
@@ -36,6 +41,9 @@ assert.equal(recovered.ctl.state.metaIndex.get('track_role').options_as_string,t
 recovered.performanceSet('parallel_mode','Down');
 assert.deepEqual(writes.at(-1),['movy','midi_fx1:parallel_mode','Down']);
 assert.equal(schwungPageFor(2,'midi_fx1'),recovered,'Stable host reuses editor without metadata polling');
+assert.deepEqual(reads,contractKeys,'one metadata pass on the selected host, none on cache hit');
+assert.deepEqual(writes.filter(([,key])=>key==='midi_fx1:motion_host').map(([label])=>label),
+    ['old-host','movy'],'each editor registers its own HarmonyBus instance once');
 prepare(portFor(1),false,'later-track');
 assert.equal(schwungPageFor(1,'midi_fx1').ctl.metaAt(0).type,'string');
 // Switching back must also replace the opening editor and route writes correctly.
@@ -43,7 +51,25 @@ setHostMode(0);prepare(portFor(2),false,'returned-host');
 const returned=schwungPageFor(2,'midi_fx1');assert.notEqual(returned,recovered);
 returned.performanceSet('parallel_mode','Off');
 assert.deepEqual(writes.at(-1),['returned-host','midi_fx1:parallel_mode','Off']);
-console.log('Opening-track host change: editor metadata and writes follow the current port; stable pages remain cached');
+
+// A missed response still gets the original startup retry. Never register
+// HarmonyBus based on a second, independent ID read within the same load.
+for(const [index,failedKey] of contractKeys.entries()){
+    const track=5+index;
+    const port=portFor(track);
+    prepare(port,false,failedKey);
+    const read=port.getParam;
+    let attempts=0;
+    port.getParam=key=>key===failedKey && ++attempts===1 ? null : read(key);
+    const page=schwungPageFor(track,'midi_fx1');
+    assert.equal(attempts,2,failedKey+' recovered on the startup retry');
+    assert.equal(page.moduleId,'harmonybus');
+    assert.equal(page.ready,true);
+    assert.equal(page.ctl.state.metaIndex.get('version').type,'string');
+}
+assert.equal(writes.filter(([label,key])=>label==='midi_fx1_module' && key==='midi_fx1:motion_host').length,1,
+    'a missing module ID registers only on the successful retry');
+console.log('Cold pages use one metadata pass and host registration, retry failed reads and follow host changes');
 
 const { keyboardState } = await import('../dist/esm/keyboard/state.js');
 const { resetUiState, applyUiState } = await import('../dist/esm/seq/ui-state.js');

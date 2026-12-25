@@ -1,9 +1,9 @@
 {
-  "version": "0.34.1-hbclean.386",
-  "previous_version": "0.34.1-hbclean.385",
+  "version": "0.34.1-hbclean.387",
+  "previous_version": "0.34.1-hbclean.386",
   "workflow": "chord-play.yml",
-  "title": "Movy 0.34.1-hbclean.386 — Launchpad input priority and live audio timing",
-  "notes": "docs/launchpad-live-timing.md",
+  "title": "Movy 0.34.1-hbclean.387 — Launchpad first notes and host switching",
+  "notes": "docs/launchpad-first-notes.md",
   "assets": [
     "harmonybus-movy-module.tar.gz",
     "SHA256SUMS",

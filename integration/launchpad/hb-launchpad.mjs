@@ -349,6 +349,72 @@ unloadLaunchpad();assert.equal(nativeWrites.at(-1)[0],'surface_release');
 selectTrack(5);
 console.log('Launchpad Mini MK3 batches: owner track, retry identity and source-local teardown pass');
 
+// The first press can precede the first display poll. Verify actual pitch
+// and ownership as well as the absence of parameter traffic in the callback.
+{
+    const savedNow = Date.now;
+    const lookups = [];
+    let clock = 10000, response = frame();
+    Date.now = () => clock;
+    const ports = [5,6].map(portFor);
+    const getters = ports.map(port => port.getParam);
+    for (const port of ports) port.getParam = key => {
+        lookups.push(key);
+        if (!key.includes('surface_view')) return '';
+        clock += 11; // A slow preview should never delay an ordinary press.
+        return response;
+    };
+    for (const profile of [1,2,3]) {
+        const key = launchpadNote(profile,0), upper = launchpadNote(profile,32);
+        const approach = launchpadNote(profile,8), upperApproach = launchpadNote(profile,40);
+        const tap = note => { onMidiMessageExternal([144,note,97]); onMidiMessageExternal([128,note,0]); };
+        const drain = () => {
+            const start = nativeWrites.length;
+            assert(flushLaunchpadInput());
+            return nativeWrites.slice(start).filter(([name]) => name === 'surface_events')
+                .flatMap(([,batch]) => batch.split(';').map(row => row.split(',').slice(1,8).map(Number)));
+        };
+        const ordinary = (note, track, pitch) => {
+            const before = [clock,lookups.length,writes.length,nativeWrites.length];
+            tap(note);
+            assert.deepEqual([clock,lookups.length,writes.length,nativeWrites.length],before,
+                'no preview, metadata or engine writes inside an ordinary pad callback');
+            assert.deepEqual(drain(),[[track,144,note,pitch,97,0,-1],[track,128,note,pitch,0,0,-1]]);
+        };
+        selectTrack(5); keyboardState.layout=3; keyboardState.rootPc=0;
+        setFlag('hblaunchpad',profile); tickLaunchpad(clock);
+        ordinary(key,5,48);
+        selectTrack(6); ordinary(upper,6,60);
+        keyboardState.rootPc=2; ordinary(key,6,50);
+        keyboardState.rootPc=0; keyboardState.layout=1; ordinary(launchpadNote(profile,16),6,48);
+        keyboardState.layout=3; ordinary(key,6,48);
+        response=frame(); lookups.length=0;
+        tap(approach); tap(upperApproach);
+        assert.deepEqual(lookups,['midi_fx1:surface_view0'],'one capability read serves both banks without loading an editor');
+        assert.deepEqual(drain().filter(event=>event[1]===144),[[6,144,approach,80,97,-32,0],[6,144,upperApproach,92,97,-32,0]]);
+        response=frame().replace('piano1,1','piano1,0');
+        selectTrack(5); tap(upperApproach);
+        assert.deepEqual(drain(),[],'a new track cannot inherit approach permission');
+        response=''; selectTrack(6); lookups.length=0;
+        tap(approach); tap(approach);
+        assert.deepEqual(drain(),[],'a missing preview must not record an unconfirmed approach');
+        assert.equal(lookups.length,1,'repeats cannot force a retry loop');
+        ordinary(key,6,48);
+        response=frame();
+        for (let step=0;step<5;step++) tickLaunchpad(clock+=60);
+        tap(approach); assert.equal(drain().length,2,'normal UI polling recovers after the miss');
+        response=frame().replace('piano1,1','piano1,0');
+        tickLaunchpad(clock+=60);
+        tap(approach); tap(upperApproach);
+        assert.deepEqual(drain(),[],'the latest permission applies before both LED halves update');
+        unloadLaunchpad();
+    }
+    Date.now = savedNow;
+    ports.forEach((port,index) => { port.getParam=getters[index]; });
+    selectTrack(5);
+}
+console.log('Launchpad first presses: local mapping, track and layout changes, approach permission and retry pass');
+
 // Lifecycle cancellation must outrank a busy shared transport's stale note retries.
 const { surfaceInput } = await import('../dist/esm/surfaces/input.js');
 for (const profile of [1,2,3]) for (const transition of ['off','park','profile']) {
@@ -1092,3 +1158,86 @@ console.log('Host-output jog and legacy thread test: native 65-second completion
     unloadLaunchpad();
 }
 console.log('Launchpad Sets: rename retains the hold, switch and reload cancel retries and rebuild both banks');
+
+// Run last so host changes can rebuild the real ports and track models.
+{
+    const { setMovyTracks } = await import('../dist/esm/track/host-mode.js');
+    const direct = [], queued = [];
+    const blocking = globalThis.host_module_set_param_blocking;
+    globalThis.shadow_send_midi_to_dsp = data => direct.push([...data]);
+    globalThis.host_module_set_param_blocking = (key, value, timeout) => {
+        if (key === 'surface_events') {
+            for (const row of value.split(';')) queued.push(row.split(',').slice(1, 6).map(Number));
+        }
+        return blocking(key, value, timeout);
+    };
+    keyboardState.mode=1; keyboardState.layout=1; keyboardState.scale=0; keyboardState.rootPc=0;
+    keyboardState.columnOffset=0; keyboardState.octave.fill(4); seqState.fullVelocity=false;
+    selectTrack(1);
+    for (const profile of [1,2,3]) {
+        // The last and first columns of adjacent Inline rows share pitch 48.
+        const first = launchpadNote(profile,15), second = launchpadNote(profile,16);
+        for (const nativeFirst of [false,true]) {
+            setMovyTracks(nativeFirst);
+            setFlag('hblaunchpad',profile);
+            tickLaunchpad(10); tickLaunchpad(20); tickLaunchpad(30);
+            direct.length=0; queued.length=0;
+            const hostKey = nativeFirst ? second : first, chainKey = nativeFirst ? first : second;
+            onMidiMessageExternal([144,first,87]); assert(flushLaunchpadInput());
+            setMovyTracks(!nativeFirst);
+            onMidiMessageExternal([144,second,92]);
+            onMidiMessageExternal([160,hostKey,40]); onMidiMessageExternal([160,chainKey,41]);
+            onMidiMessageExternal([128,first,0]); onMidiMessageExternal([144,second,0]);
+            assert(flushLaunchpadInput());
+            assert.deepEqual(direct,[[145,48,nativeFirst?92:87],[161,48,40],[129,48,0]],
+                'a held direct note stays on the original slot even with the same pitch on the new host');
+            assert.deepEqual(queued,[[1,144,chainKey,48,nativeFirst?87:92],[1,160,chainKey,48,41],[1,128,chainKey,48,0]],
+                'the chain owns its pressure and release independently of the shadow slot');
+            unloadLaunchpad();
+        }
+        setMovyTracks(false);
+        setFlag('hblaunchpad',profile);
+        tickLaunchpad(40); tickLaunchpad(50); tickLaunchpad(60);
+        direct.length=0;
+        onMidiMessageExternal([144,first,87]);
+        setMovyTracks(true); setMovyTracks(false);
+        onMidiMessageExternal([144,second,92]); onMidiMessageExternal([128,first,0]);
+        assert.deepEqual(direct,[[145,48,87]],'rebuilding the same slot retains alias ownership');
+        setMovyTracks(true); unloadLaunchpad();
+        assert.deepEqual(direct,[[145,48,87],[129,48,0]],'teardown releases the last alias on the original slot');
+    }
+
+    // Same keyboard and same track, two different HB instances. Steady-state
+    // frame sharing may cross a port cache reset but must never cross hosts.
+    setMovyTracks(false);
+    keyboardState.layout = 3; seqState.holdStep = -1;
+    const { resetPorts } = await import('../dist/esm/track/registry.js');
+    const moveGeometry = () => previewPayload(buildSurfaceCells(padMapFor(1),3,false),true);
+    const previewWrites = [], enabled = [];
+    function observeHost() {
+        const port = portFor(1);
+        port.setParam = (key,value) => {
+            if (key === 'midi_fx1:pad_preview_inputs') previewWrites.push(port.track.kind);
+            if (key === 'midi_fx1:surface_enabled') enabled.push([port.track.kind,value]);
+            return true;
+        };
+        port.getParam = key => key.includes('view') ? frame() : '';
+    }
+    observeHost();
+    refreshHarmonyPads(1,2000000); refreshHarmonyPads(1,2000060);
+    assert(matchingMovePreview(1,moveGeometry(),2000061));
+    previewWrites.length=0; resetPorts(); observeHost();
+    assert(matchingMovePreview(1,moveGeometry(),2000062),'same destination survives registry refresh');
+    refreshHarmonyPads(1,2000062);
+    assert.equal(previewWrites.length,0,'an unrelated port reset cannot force an extra geometry write');
+    setFlag('hblaunchpad',2);
+    tickLaunchpad(2000062); tickLaunchpad(2000063); tickLaunchpad(2000064);
+    setMovyTracks(true); observeHost();
+    assert.equal(matchingMovePreview(1,moveGeometry(),2000065),null,'same index on another host must reject stale Move feedback');
+    refreshHarmonyPads(1,2000065);
+    assert.deepEqual(previewWrites,['movy'],'the new host receives Move geometry immediately');
+    tickLaunchpad(2000065); unloadLaunchpad();
+    assert.deepEqual(enabled,[['host','1'],['movy','1'],['host','0'],['movy','0']],
+        'both endpoints release their Launchpad previews');
+}
+console.log('Launchpad host changes: original ports, pressure, aliases, Move previews and teardown pass');

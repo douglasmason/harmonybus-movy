@@ -27,6 +27,11 @@ def patch_page_latency(root: Path) -> None:
         readCache.clear();
         hostedModuleId = port.getParam(moduleReadKey(componentKey));
         lastContractCheck = Date.now();''')
+    # Registration and the page plan must use the same module identity for this load.
+    source = replace_once(source, "if (componentKey === 'midi_fx1' && port.getParam(moduleReadKey(componentKey)) === 'harmonybus')",
+                          "if (componentKey === 'midi_fx1' && hostedModuleId === 'harmonybus')")
+    source = replace_once(source, "const id = port.getParam(moduleReadKey(componentKey));",
+                          "const id = hostedModuleId;")
     source = replace_once(source, '        ctl.reloadIfChanged();', '''        // The first frame after touch/release is presentation only: no host I/O.
         if (touchPaintPending) { touchPaintPending = false; return; }
         const contractNow = Date.now();
