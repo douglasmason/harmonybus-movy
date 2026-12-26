@@ -15,10 +15,12 @@ export function contrast(first,second){
 }
 export function palette(value){
  const state=appearance(value),saturation=state.saturation/100,level=(state.neutral?0:.035)+.91*state.brightness/100;
- const base=hsl(state.hue,state.neutral?0:saturation*.3,level),lightText=contrast('#ffffff',base)>contrast('#000000',base);
- // Keep surfaces on the same side of the contrast boundary as the background.
- const direction=state.neutral&&level<.18?1:lightText?-1:1;
- const color=(offset,sat=.3)=>hsl(state.hue,state.neutral?0:saturation*sat,Math.max(state.neutral?0:.015,Math.min(.98,level+direction*offset)));
+ const tint=state.neutral?0:saturation*.5;
+ const base=hsl(state.hue,tint,level),lightText=contrast('#ffffff',base)>contrast('#000000',base);
+ // At minimum brightness, lift tinted controls off the background instead
+ // of clipping panels, controls and pressed states to one near-black value.
+ const direction=level<.18?1:lightText?-1:1;
+ const color=offset=>hsl(state.hue,tint,Math.max(0,Math.min(.98,level+direction*offset)));
  const foreground=lightText?'#ffffff':'#000000',surfaces=state.neutral?[base,color(.06),color(.1),color(.16)]:[base,color(.035),color(.065),color(.085)];
  const minimumContrast=hex=>Math.min(...surfaces.map(surface=>contrast(hex,surface)));
  const readable=(hue,sat)=>{

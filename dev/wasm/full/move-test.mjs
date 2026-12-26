@@ -484,3 +484,47 @@ test('complete Movy UI edits real clips, undoes, records, replays and restores w
   assert.deepEqual(updates.filter(update=>update.type==='error'),[]);
  }finally{service.socket.close();}
 });
+
+test('starter is a four-bar conductor-only loop and survives save, blank and reopen',async()=>{
+ const raw=JSON.parse(await readFile(new URL('../build/full/modules/midi_fx/harmonybus/module.json',import.meta.url)));
+ const errors=[];
+ const service=await createJointService(raw,message=>{if(message.type==='error')errors.push(message.message);},null,createMoveRuntime);
+ const read=key=>service.read('ch0:midi_fx1:'+key);
+ const preferences=()=>[read('chord_queue_depth'),read('chord_timing'),read('hb_chord_queue_status')];
+ const original=service.read('persistent_state'),defaults=preferences();
+ const transport=async action=>{service.socket.send(JSON.stringify({type:'dev_transport',action}));await Promise.resolve();};
+ try{
+  const ui=await service.newSession({starter:'I-V-vi-IV',displayWidth:512});
+  assert.equal(ui.displayWidth,512);
+  assert(!('starter' in ui));
+  const content=service.read('persistent_state');
+  assert.equal(content.match(/^cl /gm)?.length,1);
+  assert.match(content,/^cl 0 0 64 0 /m);
+  assert.equal(content.match(/^ra 0 0 /gm)?.length,4,'store abstract chord actions');
+  assert.deepEqual(preferences(),defaults);
+  assert.equal(read('render_channel'),'3');
+  const saved=await service.save({});
+  await service.newSession({});
+  assert.equal(service.read('persistent_state'),original);
+  assert.equal(read('render_channel'),'Off');
+  await service.open(saved);
+  assert.equal(service.read('persistent_state'),content);
+  let epoch,peak=0;
+  const port={start(){},close(){},postMessage(message){
+   if(message.type==='reset')epoch=message.epoch;
+   if(message.type==='pcm')peak=Math.max(peak,message.peak);
+  }};
+  service.attachAudio(port);
+  await transport('play');
+  const changes=[];
+  for(let block=0;block<355;block++){
+   port.onmessage({data:{type:'pull',epoch}});
+   const chord=read('harmony_snapshot').split('|')[2];
+   if(chord!==changes.at(-1))changes.push(chord);
+  }
+  await transport('stop');
+  assert.deepEqual(changes,['C','G','Am','F','C']);
+  assert(peak>0,'Play must produce audio');
+  assert.deepEqual(errors,[]);
+ }finally{service.socket.close();}
+});

@@ -149,11 +149,26 @@ try{
  await page.locator('#appearance summary').click();
  assert(await page.locator('#appearance-neutral').isChecked());
  assert.equal(await page.locator('body').evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(0, 0, 0)');
- await page.locator('#appearance-neutral').uncheck();
+ // The first choice has to show a tint, even from the default neutral state.
+ const neutral=page.locator('#appearance-neutral');
+ const controlColor=()=>page.locator('#appearance-reset').evaluate(node=>getComputedStyle(node).backgroundColor);
+ const originalControl=await controlColor();
+ await page.locator('#appearance-wheel').scrollIntoViewIfNeeded();
  const wheel=await page.locator('#appearance-wheel').boundingBox();
- await page.mouse.click(wheel.x+wheel.width*.25,wheel.y+wheel.height*.067);
+ await page.mouse.click(wheel.x+wheel.width*.30,wheel.y+wheel.height*.154);
+ assert.equal(await neutral.isChecked(),false);
+ assert.notEqual(await controlColor(),originalControl);
+ assert.equal(await page.locator('#appearance-brightness').inputValue(),'0');
  const selectedHue=Number(await page.locator('#appearance-hue').inputValue());assert(Math.abs(selectedHue-240)<3);
+ await neutral.check();
+ assert.equal(await controlColor(),originalControl);
+ await page.locator('#appearance-brightness').press('ArrowRight');
+ assert(await neutral.isChecked(),'brightness alone keeps neutral backgrounds');
+ await page.locator('#appearance-hue').press('ArrowRight');
+ assert.equal(await neutral.isChecked(),false);
+ await neutral.check();
  await page.locator('#appearance-saturation').press('End');await page.locator('#appearance-brightness').press('End');
+ assert.equal(await neutral.isChecked(),false);
  assert.equal(await page.locator('#appearance-brightness').inputValue(),'100');
  const themeBackground=await page.locator('body').evaluate(node=>getComputedStyle(node).backgroundColor);
  assert.equal(await page.locator('body').evaluate(node=>getComputedStyle(node).color),'rgb(0, 0, 0)');

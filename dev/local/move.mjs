@@ -7,6 +7,21 @@ import {createMoveConnection} from './move-connection.mjs';
 import {mountMoveWorkspace} from './move-workspace.mjs';
 import {mountScaleFinderUI} from './scale-finder-ui.mjs';
 
+import {mountStudioKit} from './studio-kit.mjs';
+
+const params=new URLSearchParams(location.search);
+const preferences='harmonybus.move.style.v1';
+function setStyle(style){
+ document.body.dataset.surface=style;
+ for(const button of document.querySelectorAll('[data-style]'))button.setAttribute('aria-pressed',String(button.dataset.style===style));
+}
+let style='device';
+try{if(localStorage.getItem(preferences)==='studio')style='studio';}catch{}
+setStyle(params.get('style')==='studio'||params.has('view')||params.get('engine')==='move'?'studio':style);
+for(const button of document.querySelectorAll('[data-style]'))button.onclick=()=>{
+ setStyle(button.dataset.style);
+ try{localStorage.setItem(preferences,button.dataset.style);}catch{}
+};
 const errorBox=document.querySelector('#error'),feedback=document.querySelector('#feedback');
 const moveOnly=new URLSearchParams(location.search).get('engine')==='move';
 const directLink=document.querySelector('#move-direct'),directURL=new URL(location.href);
@@ -27,7 +42,23 @@ try{
  };
  let connection,sessionUI,workspace,workspaceAvailable=true;
  const send=message=>connection?.send(message);
- const inputs=mountMoveInput({controls,send,releaseOthers:()=>workspace?.release(),othersHeld:()=>workspace?.isHeld()??false,padExpression:(...args)=>workspace?.padGesture(...args)??false}),surface=mountMoveSurface(inputs);
+ let lessons,lastControl='',starter=false;
+ const monitor=document.querySelector('#monitor-level');
+ const volume=level=>{
+  monitor.value=level;
+  const dial=document.querySelector('[data-kind=encoder][data-index="79"]');
+  dial.dataset.angle=String(-140+280*level);
+  dial.style.setProperty('--turn',dial.dataset.angle+'deg');
+  dial.dataset.level=Math.round(level*100)+'%';
+ };
+ const inputs=mountMoveInput({controls,send,
+  onAction:name=>{lastControl=name;lessons?.event(name);},
+  onVolume:delta=>{
+   if(!audio||!isBrowser())return false;
+   monitor.value=String(audio.master+delta*.015);
+   monitor.dispatchEvent(new Event('input'));
+   return true;
+  },releaseOthers:()=>workspace?.release(),othersHeld:()=>workspace?.isHeld()??false,padExpression:(...args)=>workspace?.padGesture(...args)??false}),surface=mountMoveSurface(inputs);
  const audioButton=document.querySelector('#audio'),audioStatus=document.querySelector('#audio-status');
  const compSource=document.querySelector('#comp-source');
  const playMode=document.querySelector('#play-mode');
@@ -68,7 +99,9 @@ try{
    for(const id of ['audio','audio-test','stop','monitor-level'])document.querySelector('#'+id).disabled=!local||switching;
    for(const selector of ['.accompaniment','.played-readout','#sessions','#audio-settings'])document.querySelector(selector).hidden=!local;
    document.querySelector('.screen-hint').textContent=local?'Drag a displayed parameter to adjust it; tap to touch its knob.':'Live device pixels. Rich labels and remote gestures are unavailable in this protocol.';
+   document.querySelector('#coach').hidden=!local||switching||!lessons;
    if(!local){
+    lessons?.end();
     scaleFinder.stop();surface.setSemanticAvailable(false);
     playMode.disabled=true;playMode.replaceChildren(new Option('Read on Move display',''));
     currentMode=null;modeNames='';lastTrack=-1;
@@ -134,8 +167,30 @@ try{
   catch(error){audioStatus.textContent=error.message;}finally{audioButton.disabled=!isBrowser();}
  };
  document.querySelector('#audio-test').onclick=async()=>{if(!isBrowser())return;try{await audio.testSpeaker();if(audio.enabled){audioButton.textContent='Disable audio';audioButton.setAttribute('aria-pressed','true');}}catch(error){audioStatus.textContent=error.message;}};
- document.querySelector('#monitor-level').oninput=event=>{audio.master=Number(event.target.value);if(audio.gain)audio.gain.gain.value=audio.master;};
- document.querySelector('#stop').onclick=()=>{inputs.release();errorBox.textContent='';};
+ monitor.oninput=event=>{audio.master=Number(event.target.value);volume(audio.master);if(audio.gain)audio.gain.gain.value=audio.master;};
+ volume(audio.master);
+ const justPlay=document.querySelector('#just-play'),tip=document.querySelector('#start-tip');
+ let latest={},starting=false;
+ async function play(){
+  if(starting||!isBrowser()||inputs.isHeld()||!sessionUI)return;
+  starting=true;
+  try{
+   if(!audio.enabled)await audioButton.onclick();
+   if(!audio.enabled||!isBrowser()||inputs.isHeld())return;
+   if(stopped)send({type:'dev_transport',action:'play'});
+  }finally{starting=false;}
+ }
+ justPlay.onclick=play;
+ document.querySelector('#coach').hidden=false;
+ tip.textContent='Opening your session…';
+ lessons=mountStudioKit({play,held:inputs.isHeld,showSurface(){
+  for(const box of document.querySelectorAll('[data-show-component="controls"],[data-show-component="pads"]'))if(!box.checked)box.click();
+ },context:()=>({
+  mode:latest.mode,track:String(latest.track),lastControl,style:document.body.dataset.surface,
+  versions:document.querySelector('#build-running').textContent,
+  playing:stopped?'Stopped':'Playing',audio:audio.enabled?'On':'Off',starter:starter?'I–V–vi–IV':'No'
+ })});
+ document.querySelector('#stop').onclick=()=>{lessons.event('Stop & release');inputs.release();errorBox.textContent='';};
  socket.onmessage=({data})=>{
   if(!connection.acceptBrowserFrame())return;
   const message=JSON.parse(data);
@@ -186,6 +241,13 @@ try{
   const mode=frame.modes[frame.mode];
   feedback.textContent=`Track ${frame.track+1} · ${mode} · ${status.cin==='1'?'Count-in':status.rec==='1'?'Recording':stopped?'Stopped':'Playing'} · ${notes} ${notes===1?'note':'notes'}`;
   if(lastTrack!==frame.track){lastTrack=frame.track;connection.watch('surface',['motif_clip_info_'+frame.track]);}
+  latest={mode,track:frame.track+1,playing:!stopped,audio:audio.enabled,starter,notes,style:document.body.dataset.surface,compSource:frame.accompaniment?.source};
+  lessons.update(latest);
+  const playing=!stopped&&audio.enabled;
+  const messageTip=!sessionUI?'Opening your session…':starter?(playing?'Try Track 4 · play the bottom row':'C · G · Am · F on Track 1'):(playing?'Tap pads to play along':notes?'Play your session or try a lesson':'Try the four-chord loop or tap a pad');
+  if(tip.textContent!==messageTip)tip.textContent=messageTip;
+  justPlay.disabled=playing||!frame.ready||!sessionUI;
+  if(justPlay.textContent!==(playing?'Playing':'Just play'))justPlay.textContent=playing?'Playing':'Just play';
   if(frame.ready)inputs.enable();
  };
  socket.onerror=error=>{errorBox.textContent=error.message??'Engine connection failed';};
@@ -195,11 +257,13 @@ try{
  mountBrowserBuild(audio.build,metadata);
  audio.onDiagnostic(audio.diagnostic());
  document.addEventListener('visibilitychange',()=>{if(document.hidden)disableAudio();});
- sessionUI=await mountSessions({sessions,storageKey:'move',legacyStorageKeys:['current'],isActive:isBrowser,captureUI:()=>({monitor:audio.master,displayWidth:Number(zoom.value),displaySharp:sharp.checked,workspace:workspace.capture()}),
-  restoreUI:ui=>{workspace.restore(ui?.workspace);audio.master=Number.isFinite(ui?.monitor)?Math.max(0,Math.min(1,ui.monitor)):.35;document.querySelector('#monitor-level').value=audio.master;zoom.value=String([384,512,640].includes(ui?.displayWidth)?ui.displayWidth:512);zoom.onchange();sharp.checked=ui?.displaySharp!==false;sharp.dispatchEvent(new Event('change'));},
+ sessionUI=await mountSessions({sessions,storageKey:'move',initialStarter:!params.has('view')&&params.get('start')!=='blank',legacyStorageKeys:['current'],isActive:isBrowser,captureUI:()=>({starter:starter?'I-V-vi-IV':null,monitor:audio.master,displayWidth:Number(zoom.value),displaySharp:sharp.checked,workspace:workspace.capture()}),
+  restoreUI:ui=>{starter=ui?.starter==='I-V-vi-IV';workspace.restore(ui?.workspace);audio.master=Number.isFinite(ui?.monitor)?Math.max(0,Math.min(1,ui.monitor)):.35;volume(audio.master);zoom.value=String([384,512,640].includes(ui?.displayWidth)?ui.displayWidth:512);zoom.onchange();sharp.checked=ui?.displaySharp!==false;sharp.dispatchEvent(new Event('change'));},
   disableAudio,isStopped:()=>isBrowser()&&stopped&&!inputs.isHeld(),release:()=>{inputs.release();}});
+ document.querySelector('#coach').hidden=!isBrowser();
  }else{
   connection.disconnect();
+  setStyle('studio');
   if(startupError)errorBox.textContent='Browser engine could not start: '+startupError.message+'. Move connections remain available. Reload to retry the browser engine.';
   document.querySelector('#build').textContent=(startupError?'Browser engine unavailable':'Browser studio not loaded')+' · saved browser sessions have not been opened';
   engineSelector.querySelector('[value="browser"]').disabled=!!startupError;

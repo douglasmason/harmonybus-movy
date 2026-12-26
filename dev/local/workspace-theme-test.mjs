@@ -27,3 +27,11 @@ test('default is red on neutral black/grey, while saved tinted preferences are p
  assert.equal(appearance({hue:145,saturation:55,brightness:12}).neutral,false);
  assert.equal(appearance(null).neutral,true);
 });
+test('minimum brightness retains distinct tinted panel, control and active colors',()=>{
+ for(const hue of [0,60,120,180,240,300]){
+  const colors=palette({...defaultAppearance,hue,neutral:false});
+  const surfaces=['--ui-bg','--ui-panel','--ui-control','--ui-active'].map(key=>colors[key]);
+  assert.equal(new Set(surfaces).size,4);
+  for(const color of surfaces)assert(new Set(color.slice(1).match(/../g)).size>1,color);
+ }
+});
