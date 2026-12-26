@@ -20,7 +20,7 @@ checkout() {
 }
 checkout movy https://github.com/DimaDake/schwung-movy.git 5c01a4fe7745b730ee98111194fc64328ea2659b
 checkout harmonybus https://github.com/douglasmason/harmonybus.git "$(cat "$ROOT/integration/harmonybus.ref")"
-checkout schwung https://github.com/charlesvestal/schwung.git a6f7ec9e5cf4d0df172a1dbc00b29d0b5eb67124
+checkout schwung https://github.com/charlesvestal/schwung.git "$(cat "$ROOT/integration/browser-schwung.ref")"
 # Always patch a pristine export: the integration patch stack is not idempotent.
 # The cached source checkout and any local edits are left untouched.
 PREPARED="$(mktemp -d "$SOURCES/movy-prepared.XXXXXX")"
