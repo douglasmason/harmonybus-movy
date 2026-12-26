@@ -13,6 +13,9 @@ SCHWUNG_BASE_REF: str = 'a6f7ec9e5cf4d0df172a1dbc00b29d0b5eb67124'
 SCHWUNG_REF: str = '35f401c3876557606ee44fbc9f3e363a6e39fb84'
 SCHWUNG_1100_REF: str = '753ee1ab6c8b67743eabfe0a6583a5cd707d00aa'
 SCHWUNG_SURFACE_REF: str = 'd6f9764438c7356baf0c2bef841e7a74706e6216'
+SCHWUNG_BROWSER_REF: str = (
+    Path(__file__).resolve().parents[1] / 'integration/browser-schwung.ref'
+).read_text().strip()
 
 
 def replace_once(source: str, before: str, after: str) -> str:
@@ -76,7 +79,8 @@ def patch_settings_case(root: Path) -> None:
     schwung_root: Path = Path(os.environ.get('SCHWUNG_ROOT', str(root.parent / 'schwung'))).resolve()
     revision: str = subprocess.check_output(
         ['git', '-C', str(schwung_root), 'rev-parse', 'HEAD'], text=True).strip()
-    if revision not in (SCHWUNG_BASE_REF, SCHWUNG_REF, SCHWUNG_1100_REF, SCHWUNG_SURFACE_REF):
+    if revision not in (SCHWUNG_BASE_REF, SCHWUNG_REF, SCHWUNG_1100_REF,
+                        SCHWUNG_SURFACE_REF, SCHWUNG_BROWSER_REF):
         raise RuntimeError(f'Shared UI requires a pinned Schwung revision, got {revision}')
     if subprocess.check_output(['git', '-C', str(schwung_root), 'diff', 'HEAD', '--',
                                 'src/shared', 'fonts/tamzen'], text=True):
@@ -219,7 +223,8 @@ function preAbbreviate(label, budget) {''')
     license_text: str = '\n\n'.join((schwung_root / name).read_text()
                                     for name in ('LICENSE', 'fonts/tamzen/LICENSE'))
     license_text += '\n\n' + (root / 'LICENSE').read_text()
-    source = '/*! Packaged Schwung shared UI, ' + SCHWUNG_REF + '\n' + license_text + '\n*/\n' + source
+    shared_revision: str = SCHWUNG_REF if revision == SCHWUNG_BASE_REF else revision
+    source = '/*! Packaged Schwung shared UI, ' + shared_revision + '\n' + license_text + '\n*/\n' + source
     path.write_text(source)
     path = root / 'src/app/globals.ts'
     path.write_text(path.read_text() + "\n// Device-bundle health probe, also useful to installation diagnostics.\nexport {schwungLibAvailable,schwungLibError} from '../renderer/schwung-lib.js';\n")
@@ -227,4 +232,4 @@ function preAbbreviate(label, budget) {''')
     shutil.copy2(assets.parent / 'schwung-host/hb-schwung-host.mjs',
                  root / 'browser-test/hb-schwung-host.mjs')
     subprocess.run(['git', '-C', str(root), 'apply', str(assets / 'upstream-tests.patch')], check=True)
-    print('Packaged shared settings UI with mixed-case fonts: ' + SCHWUNG_REF)
+    print('Packaged shared settings UI with mixed-case fonts: ' + shared_revision)

@@ -60,6 +60,7 @@ try{
    document.querySelector('#engine-status').textContent=message;
    document.querySelector('#engine-status').dataset.state=state;
    document.querySelector('#move-connection').hidden=local;
+   document.querySelector('#browser-build').hidden=!browser||!local||switching;
    document.querySelector('#engine-mode-label').textContent=local?'Browser studio':'Move device';
    if(!['connecting','connected'].includes(state))controlState(false,local?'':'Read-only · enable paired transport before connecting');
    transportEnabled.disabled=pairingKey.disabled=address.disabled=connect.disabled=switching||state==='connecting'||state==='connected';
@@ -191,7 +192,7 @@ try{
  socket.onclose=()=>{scaleFinder.stop();connection.browserClosed();disableAudio();feedback.textContent='Engine closed · reload to restart';compSource.disabled=playMode.disabled=true;};
  send({type:'subscribe_tool'});
  for(const id of ['audio','audio-test','stop'])document.querySelector('#'+id).disabled=false;
- document.querySelector('#build').textContent=`Movy ${audio.build?.engineSource?.integrationVersion??'unknown'} · HarmonyBus ${metadata.version} · engine ${audio.build?.engineSource?.commit?.slice(0,12)??'unknown'} · UI ${audio.build?.hostSource?.commit?.slice(0,12)??'local'} · 44,100 Hz`;
+ mountBrowserBuild(audio.build,metadata);
  audio.onDiagnostic(audio.diagnostic());
  document.addEventListener('visibilitychange',()=>{if(document.hidden)disableAudio();});
  sessionUI=await mountSessions({sessions,storageKey:'move',legacyStorageKeys:['current'],isActive:isBrowser,captureUI:()=>({monitor:audio.master,displayWidth:Number(zoom.value),displaySharp:sharp.checked,workspace:workspace.capture()}),
@@ -205,3 +206,45 @@ try{
  }
  engineSelector.disabled=false;
 }catch(error){errorBox.textContent='Cannot start Move: '+error.message;feedback.textContent='Engine unavailable';}
+
+// A release check is advisory. Never swap a running worker or reload a session.
+function mountBrowserBuild(build,metadata){
+ const panel=document.querySelector('#browser-build'),summary=document.querySelector('#build-versions');
+ const status=document.querySelector('#build-status'),check=document.querySelector('#check-build'),notice=document.querySelector('#build-update');
+ const movy=info=>info?.engineSource?.releaseVersion??info?.engineSource?.integrationVersion;
+ const versions=info=>`HarmonyBus ${info?.harmonyBus?.version??'unknown'} · Movy ${movy(info)??'unknown'} · Schwung ${info?.schwungVersion??'unknown'}`;
+ const valid=info=>info?.schema===1&&/^[0-9a-f]{64}$/.test(info.wasmSha256)
+  &&[info.harmonyBus?.version,movy(info),info.schwungVersion].every(version=>typeof version==='string'&&/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(version));
+ const loaded={...build,harmonyBus:{...build?.harmonyBus,version:metadata.version??build?.harmonyBus?.version}};
+ const running=versions(loaded);
+ summary.textContent=running.replace(/^HarmonyBus /,'HB ').replace(/Movy \d+\.\d+\.\d+-hbclean\.(\d+)/,'Movy $1');
+ document.querySelector('#build-running').textContent=running;
+ document.querySelector('#build').textContent=`${running} · engine ${build?.engineSource?.commit?.slice(0,12)??'unknown'} · UI ${build?.hostSource?.commit?.slice(0,12)??'local'} · 44,100 Hz`;
+ panel.hidden=false;
+ async function refresh(){
+  if(panel.hidden||document.hidden||check.disabled)return;
+  check.disabled=true;
+  status.textContent='Checking this site…';
+  const request=new AbortController(),timeout=setTimeout(()=>request.abort(),8000);
+  try{
+   const response=await fetch('/wasm/build/full/build-info.json',{cache:'no-store',signal:request.signal});
+   const latest=response.ok?await response.json():null;
+   if(!valid(latest)||!valid(loaded)||metadata.version!==build.harmonyBus?.version)throw new Error('Incomplete build details');
+   const changed=latest.wasmSha256!==loaded.wasmSha256||latest.hostSource?.commit!==loaded.hostSource?.commit||versions(latest)!==running;
+   panel.dataset.state=changed?'update':'current';
+   notice.hidden=!changed;
+   status.textContent=changed
+    ?`Available on this site · ${versions(latest)}. Save your session, then reload to update.`
+    :`Matches this site · checked ${new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`;
+  }catch{
+   panel.dataset.state='unavailable';
+   notice.hidden=true;
+   status.textContent='Could not verify the latest site build. You can keep playing and check again later.';
+  }finally{clearTimeout(timeout);check.disabled=false;}
+ }
+ check.onclick=refresh;
+ document.addEventListener('visibilitychange',refresh);
+ const timer=setInterval(refresh,15*60*1000);
+ window.addEventListener('pagehide',()=>clearInterval(timer),{once:true});
+ refresh();
+}

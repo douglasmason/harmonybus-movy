@@ -145,3 +145,17 @@ body.display-expanded{overflow:hidden}
 @media(max-width:750px){.finder-overrides{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
 @media(max-width:600px){.finder-chroma{grid-template-columns:repeat(6,minmax(0,1fr))}}
+
+/* The browser build belongs to this tab. Keep it outside the fixed playing controls. */
+#browser-build{max-width:100%;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#browser-build[open]{flex:1 0 100%;margin-bottom:8px}
+#browser-build summary{cursor:pointer;min-height:44px;line-height:20px;padding:12px 0}
+#browser-build summary:focus-visible{outline:2px solid var(--ui-focus);outline-offset:2px}
+#browser-build summary::marker{color:var(--ui-accent)}
+#build-versions{display:inline;color:inherit;font-size:14px}
+#build-update{display:inline-block;color:var(--ui-warning);margin-inline-start:10px}
+.build-panel{display:grid;gap:12px;padding:12px;border:1px solid var(--ui-border);border-radius:8px;background:var(--ui-panel)}
+.build-panel p{margin:4px 0 0;line-height:1.45}
+.build-check{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+#build-status{margin:0;flex:1 1 220px}
+#browser-build[data-state=update] #build-status{font-weight:600}
