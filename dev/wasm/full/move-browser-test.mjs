@@ -32,6 +32,10 @@ try{
     const left=point('Left'),right=point('Right'),up=point('Up'),down=point('Down');
     return document.documentElement.scrollWidth<=innerWidth+1&&up.y<left.y&&left.y===right.y&&left.y<down.y&&left.x<up.x&&up.x===down.x&&up.x<right.x;
    }),'direction pad and viewport '+style+' '+width);
+   if(style==='device')assert(await fresh.locator('#knobs .control').evaluateAll(buttons=>buttons.every(button=>{
+    const dial=button.querySelector('.dial').getBoundingClientRect(),name=button.querySelector('.knob-name');
+    return dial.width>0&&(!name.textContent||name.getBoundingClientRect().top>=dial.bottom-1);
+   })),'knobs sit above their captions at '+width);
   }
  }
  await fresh.locator('[data-guide=lessons]').tap();

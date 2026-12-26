@@ -222,7 +222,7 @@ export function mountAsk(container, getContext) {
 
   return async function refresh() {
     screen = readScreen(getContext());
-    label = [screen.mode,screen.track,screen.lesson,screen.step].filter(Boolean).join(' · ') || 'Studio';
+    label = [screen.mode,screen.track?'Track '+screen.track:'',screen.lesson,screen.step].filter(Boolean).join(' · ') || 'Studio';
     find('[data-location]').textContent = label;
     const choices = find('[data-suggestions]');
     choices.replaceChildren();

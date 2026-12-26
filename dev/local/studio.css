@@ -123,9 +123,10 @@ body[data-surface=device]:not(.display-expanded){
   & #navigation [data-index="51"],& #navigation [data-index="50"]{grid-row:2!important;width:23%!important}
   & #navigation>.control[data-index="50"]{justify-self:end}
   & #navigation .direction-pad .control{width:100%;margin:0}
-  & #knobs .control{justify-content:flex-start;padding-top:6px}
-  & #knobs .dial{position:absolute;top:calc(50% - 44px)}
-  & #knobs .knob-name{margin-top:calc(clamp(34px,4.6vw,55px) + 6px)}
+  & #knobs .control{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 15px 16px;align-content:center;justify-items:center;row-gap:2px}
+  & #knobs .dial{position:relative;inset:auto;margin:0 0 7px;grid-row:1}
+  & #knobs .knob-name{grid-row:2}
+  & #knobs .knob-value{grid-row:3}
   & .jog-controls{justify-self:center;width:50%}
  }
 }
