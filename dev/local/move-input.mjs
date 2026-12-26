@@ -1,5 +1,33 @@
 /** Touch and keyboard gestures for the adaptable HB/Movy control grid. */
-export function mountMoveInput({controls,send,releaseOthers=()=>{},othersHeld=()=>false,padExpression=()=>false}){
+import {iconFor} from './move-icons.mjs';
+
+// A center drag is linear. Starting on the ring also allows winding through
+// the angle wrap without a discontinuity or a click when the finger lifts.
+export function dialGesture(start,rect){
+ const cx=rect.left+rect.width/2,cy=rect.top+rect.height/2;
+ const radius=(point)=>Math.hypot(point.clientX-cx,point.clientY-cy);
+ const angle=(point)=>Math.atan2(point.clientY-cy,point.clientX-cx);
+ const rim=rect.width>0&&radius(start)>=rect.width*.23&&radius(start)<=rect.width*.75;
+ let last=start,residual=0,circular=null;
+ return point=>{
+  const dx=point.clientX-last.clientX,dy=point.clientY-last.clientY;
+  if(circular===null){
+   if(Math.hypot(dx,dy)<3)return 0;
+   circular=rim&&Math.abs(dx*(last.clientY-cy)-dy*(last.clientX-cx))>Math.hypot(dx,dy)*radius(last)*.62;
+  }
+  if(circular){
+   if(Math.min(radius(point),radius(last))>rect.width*.12){
+    const diff=angle(point)-angle(last);
+    residual+=Math.atan2(Math.sin(diff),Math.cos(diff))*32/Math.PI;
+   }
+  }else residual-=dy/4;
+  last=point;
+  const delta=Math.trunc(residual);residual-=delta;
+  return delta;
+ };
+}
+
+export function mountMoveInput({controls,send,onAction=()=>{},onVolume=()=>false,releaseOthers=()=>{},othersHeld=()=>false,padExpression=()=>false}){
  const selector=document.querySelector('#encoder');
  const status=document.querySelector('#control-status');
  const active=new Map(),buttons=new Map(),aliases=new Set(),shiftOwners=new Set(),shiftButtons=new Set();
@@ -32,6 +60,7 @@ export function mountMoveInput({controls,send,releaseOthers=()=>{},othersHeld=()
   status.dataset.encoder=control.type==='encoder'?String(control.index):'';status.textContent=button.title;
   if(control.type==='encoder'){if(!control.click&&!selector.disabled)selector.value=String(control.index);touch(control,true);}
   else if(!expression)edge(control,true,button);
+  onAction(control.name);
   refreshSelected();
   return true;
  }
@@ -44,7 +73,15 @@ export function mountMoveInput({controls,send,releaseOthers=()=>{},othersHeld=()
   return true;
  }
  function turn(control,delta){
-  const value=Math.max(-63,Math.min(63,delta));if(value)midi([176,control.index,value<0?128+value:value]);
+  const value=Math.max(-63,Math.min(63,delta));if(!value)return;
+  const button=buttons.get(control);
+  const monitor=control.name==='Volume'&&active.size===1&&!shiftOwners.size&&!othersHeld()&&onVolume(value);
+  midi([176,control.index,value<0?128+value:value]);
+  if(!monitor){
+   const angle=Number(button.dataset.angle??0)+value*360/64;
+   button.dataset.angle=String(angle);button.style.setProperty('--turn',angle+'deg');
+  }
+  onAction('turned:'+control.name);
  }
  function clickJog(){if([...active.keys()].some(control=>control.type==='cc'&&control.index===3))return;midi([176,3,127]);midi([176,3,0]);}
  function release(){
@@ -62,16 +99,17 @@ export function mountMoveInput({controls,send,releaseOthers=()=>{},othersHeld=()
   if(shift)shiftButtons.add(button);
   function padBounds(){const rectangles=[...buttons].filter(([item])=>item.group==='pads').map(([,pad])=>pad.getBoundingClientRect());const left=Math.min(...rectangles.map(rect=>rect.left+rect.width/2)),top=Math.min(...rectangles.map(rect=>rect.top+rect.height/2));return {left,top,width:Math.max(...rectangles.map(rect=>rect.right-rect.width/2))-left,height:Math.max(...rectangles.map(rect=>rect.bottom-rect.height/2))-top};}
   function start(event){const next=resolveControl();if(!enabled||active.has(next)||button.disabled||button.hidden)return false;expression=!!event&&next.group==='pads'&&padExpression('down',event,expressionBounds=padBounds())===true;if(!begin(next,button,expression))return false;control=next;if(delta)turn(control,delta);return true;}
-  let lastY=0,moved=false,pointer=null,expression=false,expressionBounds=null;
+  let gesture,moved=false,pointer=null,expression=false,expressionBounds=null;
   button.onpointerdown=event=>{
    if(pointer!==null)return;event.preventDefault();
    if(!start(event))return;
-   pointer=event.pointerId;button.setPointerCapture(pointer);lastY=event.clientY;moved=false;
+   pointer=event.pointerId;button.setPointerCapture(pointer);moved=false;
+   if(control.type==='encoder')gesture=dialGesture(event,button.querySelector('.dial')?.getBoundingClientRect()??{left:0,top:0,width:0,height:0});
   };
   button.onpointermove=event=>{
    if(expression&&pointer===event.pointerId&&active.get(control)===button){padExpression('move',event,expressionBounds);return;}
    if(!drag||pointer!==event.pointerId||control.type!=='encoder'||active.get(control)!==button)return;
-   const delta=Math.trunc((lastY-event.clientY)/4);if(delta){turn(control,delta);lastY=event.clientY;moved=true;}
+   const delta=gesture(event);if(delta){turn(control,delta);moved=true;}
   };
   button.onpointerup=event=>{
    if(pointer!==event.pointerId)return;
@@ -119,6 +157,10 @@ export function mountMoveInput({controls,send,releaseOthers=()=>{},othersHeld=()
    container.append(row);
   }
  }
+ const directionPad=document.createElement('div');
+ directionPad.className='direction-pad';
+ directionPad.setAttribute('role','group');
+ directionPad.setAttribute('aria-label','Directional controls');
  const padRows=new Map();
  for(let row=3;row>=0;row--){
   const section=document.createElement('div');section.className='pad-row';
@@ -132,6 +174,8 @@ export function mountMoveInput({controls,send,releaseOthers=()=>{},othersHeld=()
   button.setAttribute('aria-label',control.name);button.title=control.name;
   button.dataset.kind=control.type;button.dataset.index=control.index;buttons.set(control,button);
   button.dataset.group=control.group;
+  if(control.type==='encoder')button.innerHTML='<span class="dial" aria-hidden="true"></span>';
+  else if(control.type==='cc')button.innerHTML=iconFor(control.name);
   const label=document.createElement('span');label.className='control-label';label.textContent=control.name.replace(/^(Pad|Step) /,'');button.append(label);
   if(control.group==='knobs')for(const kind of ['name','value']){
    const reading=document.createElement('span');reading.className='knob-'+kind;button.append(reading);
@@ -142,10 +186,13 @@ export function mountMoveInput({controls,send,releaseOthers=()=>{},othersHeld=()
   if(control.group==='pads'){
    const secondary=document.createElement('span');secondary.className='pad-note';button.append(secondary);
    padRows.get(Math.floor((control.index-68)/8)).append(button);
+  }else if(control.group==='navigation'&&['Up','Down','Left','Right'].includes(control.name)){
+   directionPad.append(button);
   }else document.querySelector('#'+control.group).append(control.type==='encoder'?encoderCard(control,button):button);
   if(control.type==='encoder'&&!control.click){const option=document.createElement('option');option.value=control.index;option.textContent=control.name;selector.append(option);}
   bind(control,button);
  }
+ document.querySelector('#navigation').append(directionPad);
  actionRows(document.querySelector('#encoder-actions'),selectedControl);
  selector.onchange=()=>{
   const control=controls.find(control=>control.type==='encoder'&&control.index===Number(selector.value));

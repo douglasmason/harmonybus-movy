@@ -4,6 +4,33 @@ import {createFullEngine} from './engine.mjs';
 import {prepareMetadata,trackKey,jointAction,routingKeys,readableKey,validateEngineCommand} from '../../local/protocol-policy.mjs';
 import {capturePayload,sealSession,validateSession,restoreCandidate} from './session.mjs';
 import {observation,eventObservation} from '../../local/observations.mjs';
+
+/** Use Chord Play's queue writer on a disposable, freshly restored engine. */
+function seedConductor(engine){
+ const read=key=>engine.request('get',key).value;
+ const write=(key,value)=>engine.request('set',key,value);
+ const depth='ch0:midi_fx1:chord_queue_depth',timing='ch0:midi_fx1:chord_timing';
+ const previousDepth=read(depth),previousTiming=read(timing);
+ // A fresh conductor controls harmony silently. Give this example its own audible triads.
+ write('ch0:midi_fx1:render_channel','3');
+ write(depth,'Touch Phrase');
+ write(timing,'1 Bar');
+ write('chord_queue','begin,0');
+ // Home bank scale degrees, triad form. Keep harmonic intent so key changes still work.
+ for(const degree of [1,5,6,4])write('chord_queue',`0,0,0,2,3,0,1,12,1,${degree-1}`);
+ write('chord_queue','commit');
+ const [format,token,count,ticks,empty]=read('chord_copy_info_0').split('|');
+ if(format!=='qc1'||count!=='4'||ticks!=='1536'||!(Number(empty)&1))
+  throw new Error('Cannot prepare four bars in the first conductor clip');
+ write('cmd',`qcopy 0 0 ${token}`);
+ if(!read('chord_copy_result').startsWith('Copied'))throw new Error('Could not create the conductor clip');
+ // Let the saved clip drive playback, with no live queue or edited queue preferences.
+ write('chord_select','off');
+ write(depth,previousDepth);
+ write(timing,previousTiming);
+ write('cmd','clipsel 0 0');
+}
+
 export async function createJointService(raw,emit,build=null,createSurface=null){
  const {metadata,readable,enabledWrites}=prepareMetadata(raw);
  const engineOptions={expectedWasmSha256:build?.wasmSha256};
@@ -154,7 +181,7 @@ export async function createJointService(raw,emit,build=null,createSurface=null)
   if(physical.size||touches.size||surface?.isHeld())throw new Error('Release held controls before saving');
   return sealSession(capturePayload(engine,surface?{...ui,move:surface.capture()}:ui),build??{harmonybus:raw.version});
  }
- async function open(session,newSession=false){
+ async function open(session,newSession=false,starter){
   await validateSession(session);
   surface?.validate(session.payload.ui.move);
   loading=true;
@@ -163,16 +190,17 @@ export async function createJointService(raw,emit,build=null,createSurface=null)
    candidate=await createFullEngine(engineOptions);
    const ui=await restoreCandidate(candidate,session);
    if(newSession)candidate.request('set','cmd',`dq ${JSON.parse(ui.move.state).defaultQuant}`);
+   if(newSession&&starter==='I-V-vi-IV')seedConductor(candidate);
    cleanup(false);const previous=engine;engine=candidate;candidate=null;previous.dispose?.();
    surface?.restore(ui.move);
    epoch++;clipInfo.clear();recent=[];last=performance.now();remainder=0;beat=0;sampleFrame=0;
    snapshot();return ui;
   }finally{candidate?.dispose?.();loading=false;last=performance.now();}
  }
- async function newSession(ui){
+ async function newSession({starter,...ui}={}){
   if(!surface)throw new Error('New session requires the Move surface');
   const payload=structuredClone(freshPayload);payload.ui={...ui,move:surface.fresh()};
-  return open(await sealSession(payload,build??{harmonybus:raw.version}),true);
+  return open(await sealSession(payload,build??{harmonybus:raw.version}),true,starter);
  }
  return {metadata,socket,visibility,attachAudio,detachAudio,mix,save,open,newSession,read:key=>engine.request('get',key).value,stats:()=>({blocksProcessed,sequence,epoch,audioClock:!!audioPort,move:surface?.diagnostic()})};
 }

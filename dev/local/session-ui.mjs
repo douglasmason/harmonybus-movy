@@ -26,10 +26,12 @@ async function archivedSessions(key){
   tx.oncomplete=()=>resolve(entries);tx.onabort=tx.onerror=()=>reject(tx.error);
  });}finally{db.close();}
 }
-export async function mountSessions({sessions,captureUI,restoreUI,disableAudio,isStopped,release,storageKey='current',legacyStorageKeys=[],isActive=()=>true}){
+export async function mountSessions({sessions,captureUI,restoreUI,disableAudio,isStopped,release,storageKey='current',legacyStorageKeys=[],initialStarter=false,isActive=()=>true}){
  const stored=value=>storeSession(value,storageKey);
  const panel=document.querySelector('#sessions');panel.hidden=false;
  const status=document.querySelector('#session-status'),buttons=[...panel.querySelectorAll('button')];
+ const starterButton=document.querySelector('#session-starter');
+ if(starterButton)buttons.push(starterButton);
  let busy=false,armed=false,lastSavedPayload=null;
  function message(text){status.textContent=text;}
  async function run(action){if(busy||!isActive())return;busy=true;const previous=status.textContent;buttons.forEach(button=>button.disabled=true);message('Working…');try{await action();if(status.textContent==='Working…')message(previous);}catch(error){message(`${error.message}. Current session retained.`);}finally{busy=false;buttons.forEach(button=>button.disabled=false);}}
@@ -55,10 +57,21 @@ export async function mountSessions({sessions,captureUI,restoreUI,disableAudio,i
   for(const entry of await archivedSessions(storageKey))previousSessions.add(new Option(new Date(entry.savedAt).toLocaleString(),entry.key));
  }
  async function preserve(){disableAudio();release();await archiveSession(await snapshot(),storageKey);await refreshPrevious();}
+ async function startLoop(){
+  const ui=await sessions.newSession({...captureUI(),starter:'I-V-vi-IV'});
+  restoreUI({...ui,starter:'I-V-vi-IV'});lastSavedPayload=null;armed=true;
+  try{await save();message('I–V–vi–IV · Autosaves while stopped. Tap Just play to listen.');}
+  catch{message('Loop ready. Save failed. Export a backup before closing.');}
+ }
+ if(starterButton)starterButton.onclick=()=>run(async()=>{
+  if(!armed)throw new Error('Open or export the saved session first');
+  if(!isStopped()){panel.open=true;throw new Error('Stop playback and release held controls before loading the loop');}
+  await preserve();await startLoop();
+ });
  const newButton=document.querySelector('#session-new');
  if(newButton)newButton.onclick=()=>run(async()=>{
   await preserve();
-  restoreUI(await sessions.newSession(captureUI()));lastSavedPayload=null;armed=true;
+  restoreUI(await sessions.newSession({...captureUI(),starter:null}));lastSavedPayload=null;armed=true;
   try{await save();message('New session · previous session preserved below · tap Enable audio to listen');}
   catch(error){message(`New session started, but browser save failed: ${error.message}. Previous session is preserved. Export a backup.`);}
  });
@@ -89,7 +102,7 @@ export async function mountSessions({sessions,captureUI,restoreUI,disableAudio,i
   try{await stored(session);}catch(error){message(`Session imported, but device save failed: ${error.message}. Export a backup.`);}
  });
  // Restore before arming autosave so an empty startup can never overwrite a saved performance.
- await run(async()=>{const session=await stored();if(session)await open(session);else{armed=true;message('Autosaves while stopped. Export a backup before clearing browser data.');}await refreshPrevious();});
+ await run(async()=>{const session=await stored();if(session)await open(session);else if(initialStarter)await startLoop();else{armed=true;message('Autosaves while stopped. Export a backup before clearing browser data.');}await refreshPrevious();});
  const timer=setInterval(()=>{if(armed&&!busy&&isStopped()&&!document.hidden)void run(()=>save(true));},5000);
  document.querySelector('#stop').addEventListener('click',()=>{if(armed&&!busy)void run(()=>save(true));});
  window.addEventListener('pagehide',()=>clearInterval(timer),{once:true});

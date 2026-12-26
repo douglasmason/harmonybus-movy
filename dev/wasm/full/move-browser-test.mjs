@@ -17,7 +17,38 @@ async function until(predicate){
 try{
  page=await browser.newPage({viewport:{width:1024,height:768},hasTouch:true});const errors=[];
  page.on('pageerror',error=>errors.push(error.message));
- await page.goto(`http://127.0.0.1:${server.address().port}/${process.env.WASM_PACKAGED?'':'move/'}`);
+ const address=`http://127.0.0.1:${server.address().port}/move/`;
+ // Isolated clean install, followed by the original blank-editor regression.
+ const fresh=await browser.newPage({viewport:{width:1024,height:768},hasTouch:true});
+ fresh.on('pageerror',error=>errors.push(error.message));
+ await fresh.goto(address);
+ await fresh.waitForFunction(()=>document.querySelector('#start-tip').textContent.includes('Am')&&document.querySelector('#feedback').textContent.includes('4 notes'));
+ for(const style of ['studio','device']){
+  await fresh.locator('[data-style="'+style+'"]').tap();
+  for(const width of [390,768,1024]){
+   await fresh.setViewportSize({width,height:820});
+   assert(await fresh.evaluate(()=>{
+    const point=name=>document.querySelector('[aria-label="'+name+'"]').getBoundingClientRect();
+    const left=point('Left'),right=point('Right'),up=point('Up'),down=point('Down');
+    return document.documentElement.scrollWidth<=innerWidth+1&&up.y<left.y&&left.y===right.y&&left.y<down.y&&left.x<up.x&&up.x===down.x&&up.x<right.x;
+   }),'direction pad and viewport '+style+' '+width);
+   if(style==='device')assert(await fresh.locator('#knobs .control').evaluateAll(buttons=>buttons.every(button=>{
+    const dial=button.querySelector('.dial').getBoundingClientRect(),name=button.querySelector('.knob-name');
+    return dial.width>0&&(!name.textContent||name.getBoundingClientRect().top>=dial.bottom-1);
+   })),'knobs sit above their captions at '+width);
+  }
+ }
+ await fresh.locator('[data-guide=lessons]').tap();
+ await fresh.locator('.lesson-choice').first().tap();
+ await fresh.locator('#just-play').tap();
+ await fresh.waitForFunction(()=>document.querySelector('.lesson-progress').textContent.includes('2 of 3')&&document.querySelector('#played-output').textContent.includes('Ch 3'));
+ await fresh.locator('[aria-label="Play / Stop"]').tap();
+ await fresh.waitForFunction(()=>document.querySelector('#feedback').textContent.includes('Stopped'));
+ await fresh.locator('[data-lesson=exit]').tap();
+ await fresh.locator('[aria-label=Volume]').press('ArrowUp');
+ assert(Number(await fresh.locator('#monitor-level').inputValue())>.35);
+ await fresh.close();
+ await page.goto(address+'?start=blank&style=studio');
  const button=name=>page.getByRole('button',{name,exact:true});
  await button('Step 1').waitFor();await page.waitForFunction(()=>!document.querySelector('[aria-label="Step 1"]').disabled);
  await page.waitForFunction(()=>document.querySelector('#session-status').textContent.includes('Autosaves'));
